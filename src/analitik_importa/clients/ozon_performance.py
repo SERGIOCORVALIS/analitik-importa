@@ -181,7 +181,10 @@ class OzonPerformanceClient:
             body["fromDate"] = from_date.isoformat()
         if to_date:
             body["toDate"] = to_date.isoformat()
-        return str(self._request("POST", "/api/client/campaign/cpc/v2/product", json=body).get("campaignId"))
+        campaign_id = self._request("POST", "/api/client/campaign/cpc/v2/product", json=body).get("campaignId")
+        if not campaign_id:
+            raise RuntimeError("Ozon Performance: кампания создана без ID — проверьте ответ кабинета.")
+        return str(campaign_id)
 
     def update_campaign(
         self,
@@ -191,7 +194,8 @@ class OzonPerformanceClient:
         to_date: date | None = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {}
-        if weekly_budget_rub is not None:
+        # 0 means «без ограничения» — same as create (omit the field). Sending 0 ₽ would freeze the campaign.
+        if weekly_budget_rub:
             body["weeklyBudget"] = to_micro(weekly_budget_rub)
         if from_date:
             body["fromDate"] = from_date.isoformat()

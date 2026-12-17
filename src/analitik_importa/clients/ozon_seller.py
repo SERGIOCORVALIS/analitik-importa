@@ -60,20 +60,23 @@ class OzonSellerClient:
     def seller_info(self) -> dict[str, Any]:
         return self._post("/v1/seller/info", {})
 
-    def list_products(self, *, limit: int = 1000) -> list[dict[str, Any]]:
-        """All products across pages (visibility=ALL)."""
+    def list_products(self, *, limit: int | None = None) -> list[dict[str, Any]]:
+        """All products across pages (visibility=ALL). limit caps the total when set."""
         items: list[dict[str, Any]] = []
         last_id = ""
+        page_size = 1000
         while True:
             data = self._post(
                 "/v3/product/list",
-                {"filter": {"visibility": "ALL"}, "last_id": last_id, "limit": min(limit, 1000)},
+                {"filter": {"visibility": "ALL"}, "last_id": last_id, "limit": page_size},
             )
             result = data.get("result") or {}
             page = result.get("items") or []
             items.extend(page)
             last_id = result.get("last_id") or ""
-            if not page or not last_id or len(items) >= limit:
+            if not page or not last_id:
+                return items[:limit] if limit is not None else items
+            if limit is not None and len(items) >= limit:
                 return items[:limit]
 
     def product_details(self, offer_ids: list[str]) -> list[dict[str, Any]]:
@@ -158,21 +161,29 @@ class OzonSellerClient:
         start = d1
         while start <= d2:
             end = min(d2, start + timedelta(days=29))
-            data = self._post(
-                "/v1/finance/cash-flow-statement/list",
-                {
-                    "date": {"from": f"{start}T00:00:00.000Z", "to": f"{end}T23:59:59.000Z"},
-                    "with_details": False,
-                    "page": 1,
-                    "page_size": 100,
-                },
-            )
-            for cf in (data.get("result") or {}).get("cash_flows") or []:
-                totals["revenue"] += float(cf.get("orders_amount") or 0)
-                totals["returns"] += abs(float(cf.get("returns_amount") or 0))
-                totals["commission"] += abs(float(cf.get("commission_amount") or 0))
-                totals["services"] += abs(float(cf.get("services_amount") or 0))
-                totals["logistics"] += abs(float(cf.get("item_delivery_and_return_amount") or 0))
+            page = 1
+            page_count = 1
+            while page <= page_count:
+                data = self._post(
+                    "/v1/finance/cash-flow-statement/list",
+                    {
+                        # Moscow calendar day bounds (Ozon cash-flow is Moscow-based).
+                        "date": {"from": f"{start}T00:00:00.000+03:00", "to": f"{end}T23:59:59.999+03:00"},
+                        "with_details": False,
+                        "page": page,
+                        "page_size": 100,
+                    },
+                )
+                result = data.get("result") or {}
+                page_count = max(1, int(result.get("page_count") or 1))
+                for cf in result.get("cash_flows") or []:
+                    totals["revenue"] += float(cf.get("orders_amount") or 0)
+                    totals["returns"] += abs(float(cf.get("returns_amount") or 0))
+                    # Ozon signs: negative = charge to seller, positive = credit. Invert into cost fields.
+                    totals["commission"] -= float(cf.get("commission_amount") or 0)
+                    totals["services"] -= float(cf.get("services_amount") or 0)
+                    totals["logistics"] -= float(cf.get("item_delivery_and_return_amount") or 0)
+                page += 1
             start = end + timedelta(days=1)
         return {k: round(v, 2) for k, v in totals.items()}
 

@@ -132,8 +132,13 @@ class WbSellerClient:
         for _ in range(20):
             time.sleep(5)
             status = self._request("GET", f"{ANALYTICS}/api/v1/warehouse_remains/tasks/{task_id}/status") or {}
-            if (status.get("data") or {}).get("status") == "done":
+            state = (status.get("data") or {}).get("status")
+            if state == "done":
                 break
+            if state == "error":
+                raise RuntimeError("WB: отчёт об остатках завершился ошибкой")
+        else:
+            raise RuntimeError("WB: отчёт об остатках не готов за отведённое время")
         rows = self._request("GET", f"{ANALYTICS}/api/v1/warehouse_remains/tasks/{task_id}/download") or []
         out = []
         for r in rows:
@@ -193,34 +198,40 @@ class WbSellerClient:
             "storage": 0.0, "penalty": 0.0, "acceptance": 0.0, "deduction": 0.0, "sold_units": 0.0, "returned_units": 0.0,
         }
         rrdid = 0
-        while True:
+        for _ in range(500):  # hard cap: WB pages can be large; avoid an infinite loop on a stuck cursor
             rows = self._request(
                 "GET",
                 f"{STATS}/api/v5/supplier/reportDetailByPeriod",
                 params={"dateFrom": d1.isoformat(), "dateTo": d2.isoformat(), "limit": 100000, "rrdid": rrdid},
             ) or []
+            if not rows:
+                return {k: round(v, 2) for k, v in totals.items()}
             for r in rows:
                 doc = (r.get("doc_type_name") or "").lower()
                 retail = float(r.get("retail_amount") or 0)
                 pay = float(r.get("ppvz_for_pay") or 0)
                 qty = float(r.get("quantity") or 0)
+                fee = retail - pay
                 if doc.startswith("возврат"):
                     totals["returns"] += retail
                     totals["for_pay"] -= pay
+                    totals["commission"] -= fee  # reverse the commission booked on the sale
                     totals["returned_units"] += qty
                 elif doc.startswith("продажа"):
                     totals["revenue"] += retail
                     totals["for_pay"] += pay
-                    totals["commission"] += retail - pay
+                    totals["commission"] += fee
                     totals["sold_units"] += qty
                 totals["logistics"] += float(r.get("delivery_rub") or 0)
                 totals["storage"] += float(r.get("storage_fee") or 0)
                 totals["penalty"] += float(r.get("penalty") or 0)
                 totals["acceptance"] += float(r.get("acceptance") or 0)
                 totals["deduction"] += float(r.get("deduction") or 0)
-            if not rows:
+            nxt = rows[-1].get("rrd_id")
+            if nxt in (None, "", 0) or int(nxt) <= int(rrdid or 0):
                 return {k: round(v, 2) for k, v in totals.items()}
-            rrdid = rows[-1].get("rrd_id") or 0
+            rrdid = int(nxt)
+        raise RuntimeError("WB: отчёт о реализации слишком большой или зациклился — сузьте период.")
 
     def check(self) -> dict[str, Any]:
         info = self.seller_info()

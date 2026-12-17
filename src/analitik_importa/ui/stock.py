@@ -370,10 +370,11 @@ def page_moves() -> None:
                     delta = int(fact) - own.get(sku, 0)
                     if delta:
                         b.add_move(sku, delta, "adjust", note=f"Инвентаризация: факт {fact}")
+                        st.success(f"Учтено. Расхождение: {delta:+d} шт.")
+                        st.rerun()
                     else:
-                        b.add_move(sku, 0, "adjust", note=f"Инвентаризация: факт {fact}, без расхождений")
-                    st.success(f"Учтено. Расхождение: {delta:+d} шт.")
-                    st.rerun()
+                        # Do not write a 0-qty move: it would mark the SKU as "tracked" and drop the FBS stand-in.
+                        st.info("Факт совпадает с учётом — корректировка не нужна.")
 
     moves = pd.DataFrame(b.moves())
     st.markdown("#### Последние движения")
@@ -394,7 +395,9 @@ def page_catalog() -> None:
     s = settings()
     b = book()
     hero("Каталог и себестоимость", "Себестоимость, сроки поставки и поставщики — на них опираются план закупок и бухгалтерия.")
-    snapshot()  # registers marketplace listings in the catalog
+    snap = snapshot()
+    if snap.names:
+        b.sync_names(snap.names)
     products = pd.DataFrame(b.products())
     if products.empty:
         st.info("Каталог пуст: подключите маркетплейсы или добавьте товар ниже.")

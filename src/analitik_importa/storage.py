@@ -219,24 +219,41 @@ class Book:
         """Put goods on the own warehouse and update moving-average unit cost.
 
         stock_elsewhere: units of this SKU already on marketplace warehouses (they carry the old cost).
+        All writes run in one SQLite transaction so a crash cannot duplicate stock or skip cost.
         """
-        rows = self._rows("SELECT * FROM purchases WHERE id = ?", (purchase_id,))
-        if not rows:
-            raise ValueError(f"Закупка #{purchase_id} не найдена")
-        p = rows[0]
-        if p["status"] == "received":
-            return
-        sku = p["sku"]
-        unit = self.purchase_total(p) / p["qty"]
-        old_qty = max(0, self.own_stock().get(sku, 0) + stock_elsewhere)
-        product = next((x for x in self.products() if x["sku"] == sku), None)
-        old_cost = float(product["cost_rub"]) if product else 0.0
-        new_cost = unit if old_qty == 0 or old_cost == 0 else (old_qty * old_cost + p["qty"] * unit) / (old_qty + p["qty"])
-        when = dt or date.today()
-        self.add_move(sku, p["qty"], "receipt", note=f"Закупка #{purchase_id}", dt=when, purchase_id=purchase_id)
+        when = (dt or date.today()).isoformat()
         with self._conn() as c:
-            c.execute("UPDATE purchases SET status = 'received', received_at = ? WHERE id = ?", (when.isoformat(), purchase_id))
-        self.update_product(sku, cost_rub=round(new_cost, 2))
+            row = c.execute("SELECT * FROM purchases WHERE id = ?", (purchase_id,)).fetchone()
+            if row is None:
+                raise ValueError(f"Закупка #{purchase_id} не найдена")
+            p = dict(row)
+            if p["status"] == "received":
+                return
+            sku = p["sku"]
+            qty = int(p["qty"])
+            unit = self.purchase_total(p) / qty
+            own = c.execute("SELECT COALESCE(SUM(qty), 0) AS qty FROM stock_moves WHERE sku = ?", (sku,)).fetchone()
+            old_qty = max(0, int(own["qty"]) + stock_elsewhere)
+            product = c.execute("SELECT cost_rub, name FROM products WHERE sku = ?", (sku,)).fetchone()
+            old_cost = float(product["cost_rub"]) if product else 0.0
+            new_cost = unit if old_qty == 0 or old_cost == 0 else (old_qty * old_cost + qty * unit) / (old_qty + qty)
+            claimed = c.execute(
+                "UPDATE purchases SET status = 'received', received_at = ? WHERE id = ? AND status != 'received'",
+                (when, purchase_id),
+            ).rowcount
+            if not claimed:
+                return
+            if product is None:
+                c.execute(
+                    "INSERT INTO products (sku, name, cost_rub, created_at) VALUES (?, '', ?, ?)",
+                    (sku, round(new_cost, 2), datetime.now().isoformat(timespec="seconds")),
+                )
+            else:
+                c.execute("UPDATE products SET cost_rub = ? WHERE sku = ?", (round(new_cost, 2), sku))
+            c.execute(
+                "INSERT INTO stock_moves (dt, sku, qty, kind, mp, purchase_id, note) VALUES (?, ?, ?, 'receipt', NULL, ?, ?)",
+                (when, sku, qty, purchase_id, f"Закупка #{purchase_id}"),
+            )
 
     def in_transit(self) -> dict[str, int]:
         rows = self._rows(

@@ -96,6 +96,21 @@ def test_pnl_and_tax(book, s):
     assert tax_for("usn15", 15, 9000, -100)[0] == 0
 
 
+def test_cogs_credits_returns(book, s):
+    book.update_product("A", cost_rub=100)
+    mp = {"WB": MpFinance(revenue=0, returns=500, commission=-50, units={"A": -2})}
+    pnl = build_pnl(book, s, date(2026, 10, 1), date(2026, 10, 31), mp)
+    assert pnl.cogs == -200
+
+
+def test_receive_purchase_idempotent_under_rerun(book):
+    pid = book.add_purchase("Z", 10, unit_cny=8, cny_rub_rate=10, cargo_rub=0)
+    book.receive_purchase(pid)
+    book.receive_purchase(pid)
+    assert book.own_stock()["Z"] == 10
+    assert book.products()[0]["cost_rub"] == 80.0
+
+
 def test_update_env_keeps_comments(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("# comment\nOZON_CLIENT_ID=1\nOTHER=x\n", encoding="utf-8")

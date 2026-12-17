@@ -121,7 +121,8 @@ def build_pnl(book: Book, s: Settings, d1: date, d2: date, by_mp: dict[str, MpFi
     for m in by_mp.values():
         for sku, n in m.units.items():
             units[sku] = units.get(sku, 0.0) + n
-    cogs = sum(n * costs.get(sku, 0.0) for sku, n in units.items() if n > 0)
+    # Net units (sales − returns): negative nets credit COGS so returns do not leave cost stuck.
+    cogs = sum(n * costs.get(sku, 0.0) for sku, n in units.items() if n != 0 and costs.get(sku))
     missing = sorted(sku for sku, n in units.items() if n > 0 and not costs.get(sku))
 
     expenses: dict[str, float] = {}
