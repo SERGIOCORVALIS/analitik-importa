@@ -20,9 +20,9 @@ def calculate(inp: UnitEconInput) -> UnitEconResult:
 
     variable_pct = (inp.commission_pct + inp.ads_pct + inp.defect_pct) / 100.0
     if variable_pct >= 1.0:
-        breakeven = float("inf")
+        breakeven: float | None = None
     else:
-        breakeven = (landed + logistics_mp) / (1.0 - variable_pct)
+        breakeven = round((landed + logistics_mp) / (1.0 - variable_pct), 2)
 
     if margin_pct >= inp.target_margin_pct:
         verdict = Verdict.TAKE
@@ -42,7 +42,7 @@ def calculate(inp: UnitEconInput) -> UnitEconResult:
         total_costs_rub=round(total_costs, 2),
         profit_rub=round(profit, 2),
         margin_pct=round(margin_pct, 2),
-        breakeven_sell_rub=round(breakeven, 2) if breakeven != float("inf") else breakeven,
+        breakeven_sell_rub=breakeven,
         verdict=verdict,
         marketplace=inp.marketplace,
     )

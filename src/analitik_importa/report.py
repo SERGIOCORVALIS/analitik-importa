@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import html
 import json
+import math
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -48,6 +49,8 @@ def slugify(text: str) -> str:
 
 def _fmt_num(value: float | int | None, digits: int = 2) -> str:
     if value is None:
+        return "—"
+    if isinstance(value, float) and (math.isinf(value) or math.isnan(value)):
         return "—"
     if isinstance(value, float):
         return f"{value:,.{digits}f}".replace(",", " ")
@@ -534,7 +537,7 @@ def niche_report_to_data_xml(report: NicheReport) -> str:
         _xml_text(econ, "totalCostsRub", str(e.total_costs_rub))
         _xml_text(econ, "profitRub", str(e.profit_rub))
         _xml_text(econ, "marginPct", str(e.margin_pct))
-        _xml_text(econ, "breakevenSellRub", str(e.breakeven_sell_rub))
+        _xml_text(econ, "breakevenSellRub", "" if e.breakeven_sell_rub is None else str(e.breakeven_sell_rub))
         _xml_text(econ, "verdict", e.verdict.value)
         _xml_text(econ, "verdictRu", VERDICT_RU[e.verdict])
     else:

@@ -153,11 +153,31 @@ def page_settings() -> None:
             amz_id = c1.text_input("Amazon Credential ID", value=s.amazon_credential_id)
             amz_secret = c2.text_input("Amazon Credential Secret", value=s.amazon_credential_secret, type="password")
             amz_tag = c3.text_input("Amazon Partner Tag", value=s.amazon_partner_tag)
+            st.markdown("##### Cookie для автопоиска (после капчи)")
+            st.caption(
+                "Если Яндекс Маркет или Amazon показывают капчу: откройте market.yandex.ru / amazon.com в браузере, "
+                "пройдите капчу, затем DevTools → Application → Cookie → скопируйте значение Cookie и вставьте ниже."
+            )
+            ym_cookie = st.text_area(
+                "Yandex Market Cookie",
+                value=s.yandex_market_cookie,
+                height=80,
+                placeholder="session_id=…; …",
+                help="YANDEX_MARKET_COOKIE — длинная строка из DevTools после прохождения SmartCaptcha",
+            )
+            amz_cookie = st.text_area(
+                "Amazon Cookie",
+                value=s.amazon_cookie,
+                height=80,
+                placeholder="session-id=…; …",
+                help="AMAZON_COOKIE — Cookie с amazon.com после прохождения капчи",
+            )
             if st.form_submit_button("Сохранить", type="primary"):
                 save({
                     "USE_API_STUBS": stubs, "MPSTATS_TOKEN": mpstats.strip(), "EBAY_CLIENT_ID": ebay_id.strip(),
                     "EBAY_CLIENT_SECRET": ebay_secret.strip(), "AMAZON_CREDENTIAL_ID": amz_id.strip(),
                     "AMAZON_CREDENTIAL_SECRET": amz_secret.strip(), "AMAZON_PARTNER_TAG": amz_tag.strip(),
+                    "YANDEX_MARKET_COOKIE": ym_cookie.strip(), "AMAZON_COOKIE": amz_cookie.strip(),
                 })
         st.caption("Автопоиск товаров работает без ключей: публичный поиск Яндекс Маркета и Amazon.")
 

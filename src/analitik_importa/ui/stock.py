@@ -69,8 +69,9 @@ STOCK_COLUMNS = {
 
 
 def stock_kpis(df: pd.DataFrame) -> None:
-    urgent = int((df["status"] == STATUS_URGENT).sum()) if not df.empty else 0
-    order = int((df["status"] == STATUS_ORDER).sum()) if not df.empty else 0
+    active = df[df["active"]] if not df.empty and "active" in df.columns else df
+    urgent = int((active["status"] == STATUS_URGENT).sum()) if not active.empty else 0
+    order = int((active["status"] == STATUS_ORDER).sum()) if not active.empty else 0
     kpi_row(
         [
             Kpi("Товаров (SKU)", fmt_num(len(df)), accent="#4f46e5"),
@@ -109,10 +110,13 @@ def page_inventory() -> None:
         return
     stock_kpis(df)
 
-    f1, f2 = st.columns([2, 3])
+    f1, f2, f3 = st.columns([2, 3, 2])
     statuses = f1.multiselect("Статус", list(STATUS_COLOR), placeholder="все статусы")
     query = f2.text_input("Поиск по артикулу или названию", placeholder="например, MAX-BOOK")
+    show_inactive = f3.toggle("Показывать неактивные", value=True)
     shown = df
+    if not show_inactive and "active" in shown.columns:
+        shown = shown[shown["active"]]
     if statuses:
         shown = shown[shown["status"].isin(statuses)]
     if query:
@@ -173,8 +177,9 @@ def page_plan() -> None:
         st.info("Нет товаров для планирования.")
         return
 
-    need = df[df["order_qty"] > 0].copy()
-    excess = df[df["status"] == STATUS_EXCESS]
+    active_df = df[df["active"]] if "active" in df.columns else df
+    need = active_df[active_df["order_qty"] > 0].copy()
+    excess = active_df[active_df["status"] == STATUS_EXCESS]
     budget = float((need["order_qty"] * need["cost_rub"]).sum()) if not need.empty else 0.0
     kpi_row(
         [
@@ -187,7 +192,7 @@ def page_plan() -> None:
 
     if need.empty:
         st.success("Сейчас дозаказывать ничего не нужно: остатков с учётом товаров в пути хватает.")
-        if (df["per_day"] == 0).all():
+        if active_df.empty or (active_df["per_day"] == 0).all():
             st.caption("Продаж за выбранный период нет — план появится, когда пойдут продажи.")
     else:
         st.markdown("#### Сформировать заказ поставщику")

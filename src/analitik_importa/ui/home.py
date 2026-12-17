@@ -57,8 +57,9 @@ def page_home() -> None:
     by_mp, errors = mp_finance(s.ozon_client_id, s.ozon_api_key, s.wb_api_token, month_start, today)
     pnl = build_pnl(b, s, month_start, today, by_mp, errors)
 
-    urgent = df[df["status"] == STATUS_URGENT] if not df.empty else df
-    order = df[df["status"] == STATUS_ORDER] if not df.empty else df
+    active_df = df[df["active"]] if not df.empty and "active" in df.columns else df
+    urgent = active_df[active_df["status"] == STATUS_URGENT] if not active_df.empty else active_df
+    order = active_df[active_df["status"] == STATUS_ORDER] if not active_df.empty else active_df
     sales_units = sum(v["units"] for v in snap.ozon_sales.values()) + sum(v["units"] for v in snap.wb_sales.values())
     kpi_row(
         [
@@ -85,11 +86,11 @@ def page_home() -> None:
             if len(order):
                 todo("mid", f"Пора заказывать: {', '.join(order['sku'].head(5))}.", "plan", "План")
                 items += 1
-            ship = df[df["action"] == "Отгрузить на МП"] if not df.empty else df
+            ship = active_df[active_df["action"] == "Отгрузить на МП"] if not active_df.empty else active_df
             if len(ship):
                 todo("mid", f"Отгрузить на склады МП со своего склада: {', '.join(ship['sku'].head(5))}.", "moves", "Склад")
                 items += 1
-            empty = df[(df["status"] == STATUS_EMPTY)] if not df.empty else df
+            empty = active_df[(active_df["status"] == STATUS_EMPTY)] if not active_df.empty else active_df
             if len(empty):
                 todo("info", f"Нет в наличии: {len(empty)} SKU.", "inventory", "Остатки")
                 items += 1

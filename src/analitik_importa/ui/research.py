@@ -274,7 +274,11 @@ def page_autoscan() -> None:
         f"{len(r.niches)} ниш · сбор {r.duration_sec:.0f} с"
     )
     if r.errors:
+        blocked = any("капч" in e.lower() or "captcha" in e.lower() or "blocked" in e.lower() for e in r.errors)
         st.warning("Часть данных не собрана:\n\n" + "\n".join(f"- {e}" for e in r.errors))
+        if blocked:
+            if st.button("Открыть настройки", key="autoscan_open_settings"):
+                st.switch_page(nav.page("settings"))
 
     counts = {v: sum(1 for n in r.niches if n.verdict == v) for v in Verdict}
     k1, k2, k3, k4 = st.columns(4)

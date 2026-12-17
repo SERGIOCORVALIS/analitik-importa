@@ -156,8 +156,7 @@ def build_inventory(book: Book, snap: MpSnapshot, s: Settings) -> list[dict[str,
     rows = []
     for sku in sorted(skus):
         p = products.get(sku, {})
-        if p and not p.get("active", 1):
-            continue
+        active = bool(p.get("active", 1)) if p else True
         oz = snap.ozon_stock.get(sku, {})
         wb = snap.wb_stock.get(sku, {})
         tracked = sku in own
@@ -173,18 +172,23 @@ def build_inventory(book: Book, snap: MpSnapshot, s: Settings) -> list[dict[str,
         cost = float(p.get("cost_rub") or 0)
         price = snap.ozon_price.get(sku) or snap.wb_price.get(sku)
 
-        mp_stock = oz.get("fbo", 0) + oz.get("fbs", 0) + wb.get("qty", 0)
-        action = ""
-        if own_qty > 0 and per_day > 0 and mp_stock / per_day < 14:
-            action = "Отгрузить на МП"
-        elif order_qty:
-            action = f"Заказать {order_qty} шт"
+        if not active:
+            order_qty = 0
+            action = "Неактивен"
+        else:
+            mp_stock = oz.get("fbo", 0) + oz.get("fbs", 0) + wb.get("qty", 0)
+            action = ""
+            if own_qty > 0 and per_day > 0 and mp_stock / per_day < 14:
+                action = "Отгрузить на МП"
+            elif order_qty:
+                action = f"Заказать {order_qty} шт"
 
         rows.append(
             {
                 "sku": sku,
                 "name": p.get("name") or snap.names.get(sku, ""),
                 "image": snap.images.get(sku),
+                "active": active,
                 "own": own_qty,
                 "own_source": "складской учёт" if tracked else ("по FBS Ozon" if oz.get("fbs") else "—"),
                 "ozon_fbo": oz.get("fbo", 0),

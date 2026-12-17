@@ -256,34 +256,41 @@ def _worker(
     events: queue.Queue,
     cooldown_sec: float,
 ) -> None:
-    scraper = scraper_factory()
-    blocked: str | None = None
-    retried = False
+    scraper = None
     try:
+        scraper = scraper_factory()
         for idx, q in jobs:
             if q in cached:
                 out[idx] = cached[q]
                 events.put((name, f"{q} (сегодня уже собрано)"))
                 continue
-            while not blocked:
+            # Captcha retry is per query — one blocked page must not fail the whole source.
+            attempts = 0
+            while True:
                 try:
                     out[idx] = scraper.search(q)
                     break
                 except BlockedError as exc:
-                    if retried:
-                        blocked = f"{name}: {exc}"
+                    attempts += 1
+                    if attempts >= 2:
+                        out[idx] = f"{name}: {exc}"
                         break
-                    retried = True
                     events.put((name, f"капча, пауза {cooldown_sec:.0f} с и повтор", False))
                     time.sleep(cooldown_sec)
                 except Exception as exc:  # network / parsing problems for a single query
                     out[idx] = f"{name}: {exc}"
                     break
-            if blocked:
-                out[idx] = blocked
+            events.put((name, q))
+    except Exception as exc:  # scraper factory / unexpected crash
+        for idx, q in jobs:
+            out.setdefault(idx, f"{name}: {exc}")
             events.put((name, q))
     finally:
-        scraper.close()
+        if scraper is not None:
+            try:
+                scraper.close()
+            except Exception:
+                pass
         events.put((name, None))
 
 
@@ -304,12 +311,22 @@ def run_scan(
     amz_out: dict[int, list[ProductHit] | str] = {}
     events: queue.Queue = queue.Queue()
     threads = []
+    ym_cookie = s.yandex_market_cookie or ""
+    amz_cookie = s.amazon_cookie or ""
     if use_ym:
         jobs = [(i, p.search_ru) for i, p in enumerate(presets)]
         threads.append(
             threading.Thread(
                 target=_worker,
-                args=("Яндекс Маркет", lambda: YandexMarketScraper(min_delay=3.5), jobs, cache["ym"], ym_out, events, cooldown_sec),
+                args=(
+                    "Яндекс Маркет",
+                    lambda: YandexMarketScraper(min_delay=3.5, cookie=ym_cookie or None),
+                    jobs,
+                    cache["ym"],
+                    ym_out,
+                    events,
+                    cooldown_sec,
+                ),
             )
         )
     if use_amazon:
@@ -317,17 +334,35 @@ def run_scan(
         threads.append(
             threading.Thread(
                 target=_worker,
-                args=("Amazon", AmazonPublicScraper, jobs, cache["amazon"], amz_out, events, cooldown_sec),
+                args=(
+                    "Amazon",
+                    lambda: AmazonPublicScraper(min_delay=2.5, cookie=amz_cookie or None),
+                    jobs,
+                    cache["amazon"],
+                    amz_out,
+                    events,
+                    cooldown_sec,
+                ),
             )
         )
     for t in threads:
         t.start()
 
-    total = len(presets) * len(threads)
+    total = max(1, len(presets) * len(threads))
     done = 0
     finished = 0
+    idle_rounds = 0
     while finished < len(threads):
-        name, q, *flag = events.get()
+        try:
+            name, q, *flag = events.get(timeout=120)
+            idle_rounds = 0
+        except queue.Empty:
+            idle_rounds += 1
+            if idle_rounds >= 3 and not any(t.is_alive() for t in threads):
+                break
+            if progress:
+                progress(done, total, "ожидание источников…")
+            continue
         if q is None:
             finished += 1
             continue
@@ -336,7 +371,7 @@ def run_scan(
         if progress:
             progress(done, total, f"{name}: {q}")
     for t in threads:
-        t.join()
+        t.join(timeout=30)
 
     for out, src, key in ((ym_out, "ym", "search_ru"), (amz_out, "amazon", "keywords")):
         for i, res in out.items():

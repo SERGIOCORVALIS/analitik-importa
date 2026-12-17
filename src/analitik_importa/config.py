@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     amazon_partner_tag: str = ""
     amazon_marketplace: str = "www.amazon.com"
 
+    # Optional browser Cookie after solving captcha once (DevTools → Application → Cookie).
+    yandex_market_cookie: str = ""
+    amazon_cookie: str = ""
+
     cny_rub_rate: float = Field(default=12.5, gt=0)
     cargo_per_kg_rub: float = Field(default=450.0, ge=0)
     default_weight_kg: float = Field(default=0.3, gt=0)

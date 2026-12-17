@@ -81,6 +81,20 @@ def test_inventory_merges_sources_without_double_counting_fbs(book, s):
     assert {p["sku"] for p in book.products()} == {"X", "Y"}
 
 
+def test_inactive_sku_stays_in_inventory_without_order(book, s):
+    book.add_move("DEAD", 5, "receipt")
+    book.update_product("DEAD", active=0, name="Снят")
+    snap = MpSnapshot(window_days=30)
+    snap.ozon_stock = {"DEAD": {"fbo": 10, "fbs": 0, "fbo_reserved": 0, "fbs_reserved": 0}}
+    snap.ozon_sales = {"DEAD": {"units": 90, "revenue": 9000}}
+    rows = {r["sku"]: r for r in build_inventory(book, snap, s)}
+    assert "DEAD" in rows
+    assert rows["DEAD"]["active"] is False
+    assert rows["DEAD"]["physical"] == 15
+    assert rows["DEAD"]["order_qty"] == 0
+    assert rows["DEAD"]["action"] == "Неактивен"
+
+
 def test_pnl_and_tax(book, s):
     book.update_product("A", cost_rub=100)
     book.add_expense(500, "Реклама", date(2026, 10, 5))

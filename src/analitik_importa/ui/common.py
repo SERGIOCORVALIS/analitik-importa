@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import math
 from dataclasses import dataclass
 
 import streamlit as st
@@ -102,13 +103,13 @@ def book() -> Book:
 
 
 def fmt_rub(value: float | None) -> str:
-    if value is None:
+    if value is None or (isinstance(value, float) and (math.isinf(value) or math.isnan(value))):
         return "—"
     return f"{value:,.0f} ₽".replace(",", " ")
 
 
 def fmt_num(value: float | None, digits: int = 0) -> str:
-    if value is None:
+    if value is None or (isinstance(value, float) and (math.isinf(value) or math.isnan(value))):
         return "—"
     return f"{value:,.{digits}f}".replace(",", " ")
 
