@@ -71,13 +71,14 @@ def collect_ozon(snap: MpSnapshot, s: Settings) -> None:
                 sku_to_offer[str(d["sku"])] = offer
         snap.ozon_stock = client.stocks_by_offer()
         today = date.today()
-        by_sku = client.sales_by_sku(today - timedelta(days=snap.window_days), today)
+        # Inclusive window of exactly window_days calendar days (matches per_day divisor below).
+        by_sku = client.sales_by_sku(today - timedelta(days=snap.window_days - 1), today)
         for ozon_sku, m in by_sku.items():
             offer = sku_to_offer.get(ozon_sku)
             if offer:
                 snap.ozon_sales[offer] = m
         snap.connected["ozon"] = True
-    except RuntimeError as exc:
+    except Exception as exc:  # keep the dashboard up when Seller API/network fails
         snap.errors.append(f"Ozon: {exc}")
 
 
@@ -98,7 +99,7 @@ def collect_wb(snap: MpSnapshot, s: Settings) -> None:
             for nm, p in client.prices().items():
                 if nm in nm_to_sku and p.get("discounted"):
                     snap.wb_price[nm_to_sku[nm]] = p["discounted"]
-        except RuntimeError as exc:
+        except Exception as exc:
             snap.errors.append(f"WB цены: {exc}")
         rows = client.stocks()
         snap.wb_warehouses = rows
@@ -107,13 +108,17 @@ def collect_wb(snap: MpSnapshot, s: Settings) -> None:
             agg["qty"] += r["qty"]
             agg["to_client"] += r["to_client"]
             agg["from_client"] += r["from_client"]
+        # sales(days) starts at now-days 00:00 → ~days+fraction; filter to the same inclusive window as Ozon.
+        since = (date.today() - timedelta(days=snap.window_days - 1)).isoformat()
         for sale in client.sales(snap.window_days):
+            if sale["date"] < since:
+                continue
             agg = snap.wb_sales.setdefault(sale["sku"], {"units": 0.0, "revenue": 0.0})
             sign = -1 if sale["is_return"] else 1
             agg["units"] += sign
             agg["revenue"] += sign * sale["price"]
         snap.connected["wb"] = True
-    except RuntimeError as exc:
+    except Exception as exc:
         snap.errors.append(f"Wildberries: {exc}")
 
 
@@ -163,7 +168,7 @@ def build_inventory(book: Book, snap: MpSnapshot, s: Settings) -> list[dict[str,
         per_day = max(0.0, (oz_units + wb_units) / snap.window_days)
         lead = int(p.get("lead_time_days") or s.lead_time_days)
         safety = int(p.get("safety_days") if p.get("safety_days") is not None else s.safety_days)
-        cover = int(p.get("cover_days") or s.cover_days)
+        cover = int(p["cover_days"]) if p.get("cover_days") is not None else s.cover_days
         status, order_qty, days = classify(per_day, physical, transit.get(sku, 0), lead, safety, cover)
         cost = float(p.get("cost_rub") or 0)
         price = snap.ozon_price.get(sku) or snap.wb_price.get(sku)

@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 
 from analitik_importa.config import Settings, get_settings
+from analitik_importa.http_util import as_runtime, client as http_client
 
 BASE_URL = "https://api-seller.ozon.ru"
 
@@ -39,12 +40,21 @@ class OzonSellerClient:
             "Api-Key": self.settings.ozon_api_key,
             "Content-Type": "application/json",
         }
-        with httpx.Client(timeout=self._timeout) as client:
-            response = client.post(f"{BASE_URL}{path}", headers=headers, json=body)
+        try:
+            with http_client(timeout=self._timeout) as client:
+                response = client.post(f"{BASE_URL}{path}", headers=headers, json=body)
+        except httpx.HTTPError as exc:
+            raise as_runtime(exc, "Ozon Seller") from exc
         if response.status_code == 429:
             raise RuntimeError("Ozon Seller API rate limited (429).")
         if response.status_code >= 400:
-            raise RuntimeError(f"Ozon Seller HTTP {response.status_code}: {response.text[:500]}")
+            detail = response.text[:500]
+            if response.status_code == 403 and "deactivated" in detail.lower():
+                raise RuntimeError(
+                    "Ozon Seller: API-ключ деактивирован. Создайте новый в seller.ozon.ru → Настройки → Seller API "
+                    "и вставьте в «Настройки» дашборда."
+                )
+            raise RuntimeError(f"Ozon Seller HTTP {response.status_code}: {detail}")
         return response.json()
 
     def seller_info(self) -> dict[str, Any]:

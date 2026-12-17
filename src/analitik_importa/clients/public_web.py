@@ -58,7 +58,9 @@ def _first(pattern: re.Pattern[str], text: str) -> str | None:
 
 class _PoliteClient:
     def __init__(self, base_headers: dict[str, str], min_delay: float, timeout: float = 25.0) -> None:
-        self._client = httpx.Client(
+        from analitik_importa.http_util import client as http_client
+
+        self._client = http_client(
             headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", **base_headers},
             timeout=timeout,
             follow_redirects=True,

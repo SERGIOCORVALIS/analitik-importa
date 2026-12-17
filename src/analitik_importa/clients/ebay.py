@@ -62,25 +62,30 @@ class EbayClient:
 
             return stub_ebay_search(keywords, limit=limit)
 
-        with httpx.Client(timeout=self._timeout) as client:
-            token = self._get_token(client)
-            response = client.get(
-                BROWSE_SEARCH_URL,
-                params={"q": keywords, "limit": str(limit)},
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "X-EBAY-C-MARKETPLACE-ID": marketplace_id,
-                    "Content-Type": "application/json",
-                },
-            )
-            if response.status_code == 401:
-                self._token = None
-                raise RuntimeError("eBay Browse unauthorized (401).")
-            if response.status_code == 429:
-                retry = response.headers.get("Retry-After", "?")
-                raise RuntimeError(f"eBay rate limited (429). Retry-After={retry}")
-            response.raise_for_status()
-            data = response.json()
+        from analitik_importa.http_util import as_runtime, client as http_client
+
+        try:
+            with http_client(timeout=self._timeout) as client:
+                token = self._get_token(client)
+                response = client.get(
+                    BROWSE_SEARCH_URL,
+                    params={"q": keywords, "limit": str(limit)},
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "X-EBAY-C-MARKETPLACE-ID": marketplace_id,
+                        "Content-Type": "application/json",
+                    },
+                )
+                if response.status_code == 401:
+                    self._token = None
+                    raise RuntimeError("eBay Browse unauthorized (401).")
+                if response.status_code == 429:
+                    retry = response.headers.get("Retry-After", "?")
+                    raise RuntimeError(f"eBay rate limited (429). Retry-After={retry}")
+                response.raise_for_status()
+                data = response.json()
+        except httpx.HTTPError as exc:
+            raise as_runtime(exc, "eBay") from exc
 
         items = data.get("itemSummaries") or []
         prices: list[float] = []

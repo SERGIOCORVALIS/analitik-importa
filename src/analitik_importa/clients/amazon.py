@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 
 from analitik_importa.config import Settings, get_settings
+from analitik_importa.http_util import as_runtime, client as http_client
 from analitik_importa.models import ListingSnippet, Marketplace, MarketplaceMetrics
 from analitik_importa.stats_util import price_stats
 
@@ -79,23 +80,26 @@ class AmazonClient:
                 "customerReviews.count",
             ],
         }
-        with httpx.Client(timeout=self._timeout) as client:
-            token = self._get_token(client)
-            response = client.post(
-                f"{API_BASE}/catalog/v1/searchItems",
-                headers=self._headers(token),
-                json=body,
-            )
-            if response.status_code == 401:
-                self._token = None
-                raise RuntimeError("Amazon Creators API unauthorized (401).")
-            if response.status_code == 429:
-                raise RuntimeError("Amazon Creators API rate limited (429).")
-            if response.status_code >= 400:
-                raise RuntimeError(
-                    f"Amazon HTTP {response.status_code}: {response.text[:500]}"
+        try:
+            with http_client(timeout=self._timeout) as client:
+                token = self._get_token(client)
+                response = client.post(
+                    f"{API_BASE}/catalog/v1/searchItems",
+                    headers=self._headers(token),
+                    json=body,
                 )
-            data = response.json()
+                if response.status_code == 401:
+                    self._token = None
+                    raise RuntimeError("Amazon Creators API unauthorized (401).")
+                if response.status_code == 429:
+                    raise RuntimeError("Amazon Creators API rate limited (429).")
+                if response.status_code >= 400:
+                    raise RuntimeError(
+                        f"Amazon HTTP {response.status_code}: {response.text[:500]}"
+                    )
+                data = response.json()
+        except httpx.HTTPError as exc:
+            raise as_runtime(exc, "Amazon") from exc
 
         items = self._extract_items(data)
         prices: list[float] = []
@@ -175,18 +179,21 @@ class AmazonClient:
                 "customerReviews.count",
             ],
         }
-        with httpx.Client(timeout=self._timeout) as client:
-            token = self._get_token(client)
-            response = client.post(
-                f"{API_BASE}/catalog/v1/getItems",
-                headers=self._headers(token),
-                json=body,
-            )
-            if response.status_code >= 400:
-                raise RuntimeError(
-                    f"Amazon getItems HTTP {response.status_code}: {response.text[:500]}"
+        try:
+            with http_client(timeout=self._timeout) as client:
+                token = self._get_token(client)
+                response = client.post(
+                    f"{API_BASE}/catalog/v1/getItems",
+                    headers=self._headers(token),
+                    json=body,
                 )
-            return response.json()
+                if response.status_code >= 400:
+                    raise RuntimeError(
+                        f"Amazon getItems HTTP {response.status_code}: {response.text[:500]}"
+                    )
+                return response.json()
+        except httpx.HTTPError as exc:
+            raise as_runtime(exc, "Amazon") from exc
 
     def check(self) -> dict[str, Any]:
         metrics = self.search_items("usb cable", item_count=1)

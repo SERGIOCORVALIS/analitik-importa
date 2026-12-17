@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from analitik_importa.config import Settings, get_settings
+from analitik_importa.http_util import as_runtime, client as http_client
 
 COMMON = "https://common-api.wildberries.ru"
 CONTENT = "https://content-api.wildberries.ru"
@@ -31,8 +32,11 @@ class WbSellerClient:
                  retries: int = 3) -> Any:
         headers = {"Authorization": self.settings.wb_api_token.strip()}
         for attempt in range(retries + 1):
-            with httpx.Client(timeout=self._timeout) as client:
-                r = client.request(method, url, headers=headers, params=params, json=json)
+            try:
+                with http_client(timeout=self._timeout) as client:
+                    r = client.request(method, url, headers=headers, params=params, json=json)
+            except httpx.HTTPError as exc:
+                raise as_runtime(exc, "Wildberries") from exc
             if r.status_code == 429 and attempt < retries:
                 time.sleep(float(r.headers.get("X-Ratelimit-Retry") or r.headers.get("Retry-After") or 20))
                 continue

@@ -83,3 +83,11 @@ def test_http_error_is_readable():
     c = make_client(token_or(lambda r: httpx.Response(400, json={"error": "Кампания не найдена"})))
     with pytest.raises(RuntimeError, match="Кампания не найдена"):
         c.campaign_products("1")
+
+
+def test_http_client_disables_system_proxy():
+    from analitik_importa.http_util import DEFAULT_TRUST_ENV, client
+
+    assert DEFAULT_TRUST_ENV is False
+    with client() as c:
+        assert c.trust_env is False

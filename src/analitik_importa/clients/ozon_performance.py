@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from analitik_importa.config import Settings, get_settings
+from analitik_importa.http_util import as_runtime, client as http_client
 
 BASE_URL = "https://api-performance.ozon.ru"
 MICRO = 1_000_000  # budgets in the API are in millionths of a rouble
@@ -70,7 +71,7 @@ class OzonPerformanceClient:
     def __init__(self, settings: Settings | None = None, timeout: float = 60.0) -> None:
         self.settings = settings or get_settings()
         self.settings.require_ozon_performance()
-        self._http = httpx.Client(base_url=BASE_URL, timeout=timeout)
+        self._http = http_client(base_url=BASE_URL, timeout=timeout)
         self._token = ""
         self._token_until = 0.0
 
@@ -79,18 +80,22 @@ class OzonPerformanceClient:
 
     def _auth(self) -> dict[str, str]:
         if not self._token or time.time() > self._token_until:
-            r = self._http.post(
-                "/api/client/token",
-                json={
-                    "client_id": self.settings.ozon_perf_client_id.strip(),
-                    "client_secret": self.settings.ozon_perf_client_secret.strip(),
-                    "grant_type": "client_credentials",
-                },
-            )
+            try:
+                r = self._http.post(
+                    "/api/client/token",
+                    json={
+                        "client_id": self.settings.ozon_perf_client_id.strip(),
+                        "client_secret": self.settings.ozon_perf_client_secret.strip(),
+                        "grant_type": "client_credentials",
+                    },
+                )
+            except httpx.HTTPError as exc:
+                raise as_runtime(exc, "Ozon Performance") from exc
             if r.status_code >= 400:
                 raise RuntimeError(
                     f"Ozon Performance: не удалось получить токен (HTTP {r.status_code}). "
-                    "Проверьте OZON_PERF_CLIENT_ID и OZON_PERF_CLIENT_SECRET."
+                    "Проверьте OZON_PERF_CLIENT_ID и OZON_PERF_CLIENT_SECRET "
+                    "(seller.ozon.ru → Продвижение → Performance API)."
                 )
             data = r.json()
             self._token = data["access_token"]
@@ -98,8 +103,12 @@ class OzonPerformanceClient:
         return {"Authorization": f"Bearer {self._token}"}
 
     def _request(self, method: str, path: str, **kw: Any) -> Any:
+        r: httpx.Response | None = None
         for attempt in range(3):
-            r = self._http.request(method, path, headers=self._auth(), **kw)
+            try:
+                r = self._http.request(method, path, headers=self._auth(), **kw)
+            except httpx.HTTPError as exc:
+                raise as_runtime(exc, "Ozon Performance") from exc
             if r.status_code == 429 and attempt < 2:
                 time.sleep(3 * (attempt + 1))
                 continue
@@ -107,6 +116,7 @@ class OzonPerformanceClient:
                 self._token = ""
                 continue
             break
+        assert r is not None
         if r.status_code >= 400:
             try:
                 msg = r.json().get("error") or r.text

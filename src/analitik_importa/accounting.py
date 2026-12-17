@@ -156,7 +156,7 @@ def collect_mp_finance(s: Settings, d1: date, d2: date) -> tuple[dict[str, MpFin
                 if ozon_sku in sku_to_offer:
                     m.units[sku_to_offer[ozon_sku]] = v["units"]
             out["Ozon"] = m
-        except RuntimeError as exc:
+        except Exception as exc:
             errors.append(f"Ozon: {exc}")
     if s.wb_api_token:
         from analitik_importa.clients.wb_seller import WbSellerClient
@@ -173,6 +173,6 @@ def collect_mp_finance(s: Settings, d1: date, d2: date) -> tuple[dict[str, MpFin
                 if d1.isoformat() <= sale["date"] <= d2.isoformat():
                     m.units[sale["sku"]] = m.units.get(sale["sku"], 0.0) + (-1 if sale["is_return"] else 1)
             out["Wildberries"] = m
-        except RuntimeError as exc:
+        except Exception as exc:
             errors.append(f"Wildberries: {exc}")
     return out, errors

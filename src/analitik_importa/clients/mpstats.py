@@ -6,6 +6,7 @@ from typing import Any, Literal
 import httpx
 
 from analitik_importa.config import Settings, get_settings
+from analitik_importa.http_util import as_runtime, client as http_client
 from analitik_importa.models import ListingSnippet, Marketplace, MarketplaceMetrics
 from analitik_importa.stats_util import price_stats
 
@@ -39,29 +40,32 @@ class MpstatsClient:
         retries_on_202: int = 5,
     ) -> Any:
         url = f"{BASE_URL}{path}"
-        with httpx.Client(timeout=self._timeout) as client:
-            for attempt in range(retries_on_202):
-                response = client.request(
-                    method,
-                    url,
-                    params=params,
-                    json=json_body,
-                    headers=self._headers(),
-                )
-                if response.status_code == 401:
-                    raise RuntimeError("MPSTATS unauthorized (401). Check MPSTATS_TOKEN.")
-                if response.status_code == 429:
-                    retry = response.headers.get("Retry-After", "60")
-                    raise RuntimeError(f"MPSTATS rate limited (429). Retry-After={retry}")
-                if response.status_code == 202:
-                    time.sleep(2 + attempt)
-                    continue
-                if response.status_code >= 400:
-                    detail = response.text[:500]
-                    raise RuntimeError(f"MPSTATS HTTP {response.status_code}: {detail}")
-                if not response.content:
-                    return {}
-                return response.json()
+        try:
+            with http_client(timeout=self._timeout) as client:
+                for attempt in range(retries_on_202):
+                    response = client.request(
+                        method,
+                        url,
+                        params=params,
+                        json=json_body,
+                        headers=self._headers(),
+                    )
+                    if response.status_code == 401:
+                        raise RuntimeError("MPSTATS unauthorized (401). Check MPSTATS_TOKEN.")
+                    if response.status_code == 429:
+                        retry = response.headers.get("Retry-After", "60")
+                        raise RuntimeError(f"MPSTATS rate limited (429). Retry-After={retry}")
+                    if response.status_code == 202:
+                        time.sleep(2 + attempt)
+                        continue
+                    if response.status_code >= 400:
+                        detail = response.text[:500]
+                        raise RuntimeError(f"MPSTATS HTTP {response.status_code}: {detail}")
+                    if not response.content:
+                        return {}
+                    return response.json()
+        except httpx.HTTPError as exc:
+            raise as_runtime(exc, "MPSTATS") from exc
         raise RuntimeError("MPSTATS still processing (202) after retries.")
 
     def get_category(
@@ -211,7 +215,7 @@ class MpstatsClient:
             return {"ok": True, "limits": data}
         except RuntimeError:
             # Fallback: empty-body probe that still validates the token.
-            with httpx.Client(timeout=self._timeout) as client:
+            with http_client(timeout=self._timeout) as client:
                 response = client.get(
                     f"{BASE_URL}/user/check/limits",
                     headers=self._headers(),
