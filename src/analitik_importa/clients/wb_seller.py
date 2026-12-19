@@ -20,6 +20,8 @@ CONTENT = "https://content-api.wildberries.ru"
 PRICES = "https://discounts-prices-api.wildberries.ru"
 STATS = "https://statistics-api.wildberries.ru"
 ANALYTICS = "https://seller-analytics-api.wildberries.ru"
+FEEDBACKS = "https://feedbacks-api.wildberries.ru"
+BUYER_CHAT = "https://buyer-chat-api.wildberries.ru"
 
 
 class WbSellerClient:
@@ -234,5 +236,42 @@ class WbSellerClient:
         raise RuntimeError("WB: отчёт о реализации слишком большой или зациклился — сузьте период.")
 
     def check(self) -> dict[str, Any]:
-        info = self.seller_info()
-        return {"ok": True, "name": info.get("name") or info.get("tradeMark"), "sid": info.get("sid")}
+        """Smoke-check credentials; never raises — returns ``ok`` + ``error`` on failure."""
+        try:
+            info = self.seller_info()
+            return {
+                "ok": True,
+                "name": info.get("name") or info.get("tradeMark"),
+                "sid": info.get("sid"),
+            }
+        except Exception as exc:  # noqa: BLE001 — CLI/UI need structured failure, not a traceback
+            return {"ok": False, "error": str(exc)}
+
+    def feedbacks(self, *, is_answered: bool = False, take: int = 100, skip: int = 0) -> list[dict[str, Any]]:
+        """Product reviews from feedbacks-api (token category «Вопросы и отзывы»)."""
+        data = self._request(
+            "GET",
+            f"{FEEDBACKS}/api/v1/feedbacks",
+            params={
+                "isAnswered": str(is_answered).lower(),
+                "take": min(5000, max(1, take)),
+                "skip": max(0, skip),
+                "order": "dateDesc",
+            },
+        ) or {}
+        rows = data.get("data") or data.get("feedbacks") or []
+        if isinstance(data.get("data"), dict):
+            rows = data["data"].get("feedbacks") or []
+        return [r for r in rows if isinstance(r, dict)]
+
+    def seller_chats(self) -> list[dict[str, Any]]:
+        """Buyer chat list (token category «Чат с покупателями»)."""
+        data = self._request("GET", f"{BUYER_CHAT}/api/v1/seller/chats") or {}
+        rows = data.get("result") or data.get("chats") or []
+        return [r for r in rows if isinstance(r, dict)]
+
+    def chat_events(self, *, next_ts: int | None = None) -> dict[str, Any]:
+        params = {}
+        if next_ts is not None:
+            params["next"] = next_ts
+        return self._request("GET", f"{BUYER_CHAT}/api/v1/seller/events", params=params or None) or {}

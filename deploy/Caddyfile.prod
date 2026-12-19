@@ -1,0 +1,23 @@
+{
+	email support@analitik-importa.ru
+}
+
+analitik-importa.ru, www.analitik-importa.ru {
+	encode gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+	reverse_proxy landing:8501
+}
+
+app.analitik-importa.ru {
+	encode gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+	reverse_proxy dashboard:8502
+}

@@ -15,8 +15,15 @@ from analitik_importa.clients.ozon_performance import (
     OzonPerformanceClient,
 )
 from analitik_importa.ui import nav
-from analitik_importa.ui.common import Kpi, badge, fmt_num, fmt_rub, hero, kpi_row, settings
+from analitik_importa.ui.common import Kpi, badge, book, fmt_num, fmt_rub, hero, kpi_row, settings
 from analitik_importa.ui.finance import period_picker
+
+
+def ads_settings():
+    """Ключи Performance и Seller API из реестра магазина Ozon."""
+    from analitik_importa.shop_credentials import settings_for_channel
+
+    return settings_for_channel(settings(), book(), "ozon")
 
 OZON_BLUE = "#005bff"
 STATE_COLOR = {"CAMPAIGN_STATE_RUNNING": "#10b981", "CAMPAIGN_STATE_STOPPED": "#dc2626",
@@ -24,7 +31,7 @@ STATE_COLOR = {"CAMPAIGN_STATE_RUNNING": "#10b981", "CAMPAIGN_STATE_STOPPED": "#
 
 
 def client() -> OzonPerformanceClient:
-    return OzonPerformanceClient(settings())
+    return OzonPerformanceClient(ads_settings())
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -103,17 +110,17 @@ def sku_label(catalog: pd.DataFrame) -> Callable[[str], str]:
 
 
 def not_connected() -> None:
-    st.warning("Рекламный кабинет не подключён. Укажите ключи Performance API в «Настройках → Маркетплейсы».")
+    st.warning("Рекламный кабинет не подключён. Укажите ключи Performance API в карточке канала Ozon.")
     st.markdown(
         """
 **Как получить ключи (2 минуты):**
 1. [seller.ozon.ru](https://seller.ozon.ru) → **Продвижение → Performance API** (или «Настройки → API-ключи → Performance API»).
 2. «Создать сервисный аккаунт» → скопируйте **Client ID** (вида `…@advertising.performance.ozon.ru`) и **Client Secret**.
-3. Вставьте их в «Настройки → Маркетплейсы → Ozon Performance API».
+3. Вставьте их в карточке канала **OZON** вместе с ключами Seller API.
 """
     )
-    if st.button("Открыть настройки"):
-        st.switch_page(nav.page("settings"))
+    if st.button("Открыть канал Ozon"):
+        st.switch_page(nav.page("channel_ozon"))
 
 
 def stats_frame(daily: list[dict[str, Any]]) -> pd.DataFrame:
@@ -132,7 +139,7 @@ def ratios(views: float, clicks: float, spent: float, orders_rub: float) -> tupl
 
 
 def page_ads() -> None:
-    s = settings()
+    s = ads_settings()
     hero("Реклама Ozon", "Рекламный кабинет: кампании, ставки, оплата за заказ и за клик, расход и ДРР.")
     if not (s.ozon_perf_client_id and s.ozon_perf_client_secret):
         not_connected()

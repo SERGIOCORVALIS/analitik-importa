@@ -1,0 +1,38 @@
+{
+  "title": "Analitik Importa",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP requests",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "analitik_http_requests_total", "legendFormat": "requests" },
+        { "expr": "analitik_http_5xx_total", "legendFormat": "5xx" },
+        { "expr": "analitik_login_fail_total", "legendFormat": "login fail" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Sync and payments",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "analitik_sync_ok_total", "legendFormat": "sync ok" },
+        { "expr": "analitik_sync_fail_total", "legendFormat": "sync fail" },
+        { "expr": "analitik_payments_webhook_ok_total", "legendFormat": "webhook ok" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Process uptime, s",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 8 },
+      "targets": [{ "expr": "analitik_process_uptime_seconds" }]
+    }
+  ]
+}

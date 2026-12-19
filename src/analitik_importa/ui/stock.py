@@ -98,6 +98,7 @@ def style_status(df: pd.DataFrame) -> pd.io.formats.style.Styler:
 
 
 def page_inventory() -> None:
+    s = settings()
     hero("Остатки", "Свой склад, Ozon, Wildberries и товары в пути из Китая — в одной таблице.")
     c1, c2 = st.columns([4, 1])
     with c2:
@@ -117,6 +118,11 @@ def page_inventory() -> None:
     shown = df
     if not show_inactive and "active" in shown.columns:
         shown = shown[shown["active"]]
+    if s.shop_hide_zero_stock and "physical" in shown.columns:
+        shown = shown[shown["physical"] > 0]
+        st.caption("Скрыты нулевые остатки — настройка «Карточка магазина → Не показывать товар при нулевом остатке».")
+    if s.shop_move_zero_end and "physical" in shown.columns:
+        shown = shown.sort_values("physical", ascending=False)
     if statuses:
         shown = shown[shown["status"].isin(statuses)]
     if query:
@@ -221,7 +227,13 @@ def page_plan() -> None:
             key="plan_editor",
         )
         c1, c2, c3 = st.columns(3)
-        rate = c1.number_input("Курс ¥ → ₽", min_value=0.1, value=float(s.cny_rub_rate), step=0.1)
+        rate = c1.number_input(
+            "Курс ¥ → ₽",
+            min_value=0.1,
+            value=float(s.effective_cny_rub_rate()),
+            step=0.1,
+            help="Курс из «Валюты» с наценкой",
+        )
         eta = c2.date_input("Ожидаемая дата прихода", value=date.today() + timedelta(days=s.lead_time_days))
         supplier = c3.text_input("Поставщик")
         if st.button("Оформить закупки", type="primary"):
@@ -271,7 +283,12 @@ def page_purchases() -> None:
             c1, c2, c3, c4 = st.columns(4)
             qty = c1.number_input("Количество, шт", min_value=1, value=100, step=10)
             unit_cny = c2.number_input("Цена, ¥/шт", min_value=0.0, value=0.0, step=0.5)
-            rate = c3.number_input("Курс ¥ → ₽", min_value=0.1, value=float(s.cny_rub_rate), step=0.1)
+            rate = c3.number_input(
+                "Курс ¥ → ₽",
+                min_value=0.1,
+                value=float(s.effective_cny_rub_rate()),
+                step=0.1,
+            )
             cargo = c4.number_input("Карго всего, ₽", min_value=0.0, value=0.0, step=100.0)
             c1, c2, c3 = st.columns(3)
             other = c1.number_input("Прочее (сертификат, упаковка), ₽", min_value=0.0, value=0.0, step=100.0)

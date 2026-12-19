@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 import typer
 
@@ -150,25 +150,35 @@ def amazon_search(
             typer.echo(f"- {item.title[:90]} | {item.price} {item.currency}")
 
 
+def _echo_check(result: dict[str, Any]) -> None:
+    typer.echo(dump_json(result))
+    if not result.get("ok", True):
+        raise typer.Exit(code=1)
+
+
 @check_app.command("ebay")
 def check_ebay() -> None:
     from analitik_importa.clients.ebay import EbayClient
 
-    typer.echo(dump_json(EbayClient().check()))
+    _echo_check(EbayClient().check())
 
 
 @check_app.command("mpstats")
 def check_mpstats() -> None:
     from analitik_importa.clients.mpstats import MpstatsClient
 
-    typer.echo(dump_json(MpstatsClient().check()))
+    _echo_check(MpstatsClient().check())
 
 
 @check_app.command("ozon")
 def check_ozon() -> None:
     from analitik_importa.clients.ozon_seller import OzonSellerClient
 
-    typer.echo(dump_json(OzonSellerClient().check()))
+    try:
+        result = OzonSellerClient().check()
+    except Exception as exc:  # noqa: BLE001 — missing keys / init errors
+        result = {"ok": False, "error": str(exc)}
+    _echo_check(result)
 
 
 @ozon_app.command("products")
@@ -194,7 +204,7 @@ def ozon_products(
 def check_amazon() -> None:
     from analitik_importa.clients.amazon import AmazonClient
 
-    typer.echo(dump_json(AmazonClient().check()))
+    _echo_check(AmazonClient().check())
 
 
 @app.command("analyze")
@@ -271,6 +281,66 @@ def scan_cmd(
     typer.echo(f"\nОтчёт: {paths['html']}")
     if open_report:
         typer.launch(str(paths["html"]))
+
+
+@app.command("sync")
+def sync_cmd(
+    days: int = typer.Option(30, help="Окно продаж/заказов, дн."),
+    skip_orders: bool = typer.Option(False, help="Не тянуть ленту заказов"),
+    user_id: int = typer.Option(0, help="Арендатор кабинета; 0 — локальный legacy-контур"),
+) -> None:
+    """Снимок остатков Ozon/WB/YM + статусы каналов в SQL (для фонового запуска)."""
+    from analitik_importa.cabinet_settings import settings_for_tenant
+    from analitik_importa.storage import Book
+    from analitik_importa.sync_service import run_sync
+    from analitik_importa.tenant import bind_tenant, reset_tenant
+
+    token = bind_tenant(user_id)
+    try:
+        book = Book().for_user(int(user_id))
+        result = run_sync(
+            book,
+            settings_for_tenant(book, int(user_id)),
+            window_days=days,
+            pull_orders=not skip_orders,
+        )
+    finally:
+        reset_tenant(token)
+    typer.echo(f"sync #{result.run_id}: {result.status} — {result.detail}")
+    for ch, meta in sorted(result.channels.items()):
+        typer.echo(f"  {ch}: {meta.get('state')} — {meta.get('detail')}")
+    for err in result.errors:
+        typer.echo(f"! {err}")
+
+
+@app.command("jobs-tick")
+def jobs_tick_cmd(
+    loop: bool = typer.Option(False, "--loop", help="Повторять тик до остановки процесса"),
+    interval_sec: int = typer.Option(60, min=5, help="Пауза между тиками в режиме --loop"),
+) -> None:
+    """Истекшие pending-платежи → expired; сессии; пачка sync арендаторов с магазинами и живым тарифом."""
+    import time
+
+    from analitik_importa.jobs import format_tick, tick
+
+    while True:
+        typer.echo(format_tick(tick()))
+        if not loop:
+            return
+        time.sleep(int(interval_sec))
+
+
+@app.command("staff-promote")
+def staff_promote_cmd(email: str = typer.Argument(..., help="Email существующего аккаунта")) -> None:
+    """Выдать роль staff. Ключ SUPPORT_STAFF_KEY больше не используется."""
+    from analitik_importa.storage import Book
+
+    book = Book()
+    user = book.get_user_by_email(email)
+    if not user:
+        raise typer.BadParameter(f"Пользователь {email} не найден")
+    book.set_user_role(int(user["id"]), "staff")
+    typer.echo(f"role=staff для {email}")
 
 
 @app.callback()

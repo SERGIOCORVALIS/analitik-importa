@@ -21,6 +21,16 @@ def reports_dir() -> Path:
     return path
 
 
+def tenant_reports_dir() -> Path:
+    """JSON/HTML отчёты анализа ниши. Legacy tenant 0 пишет в корень reports/."""
+    from analitik_importa.tenant import LEGACY_TENANT_ID, current_tenant_id
+
+    tenant_id = current_tenant_id()
+    path = reports_dir() if tenant_id == LEGACY_TENANT_ID else reports_dir() / str(tenant_id)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 @lru_cache(maxsize=1)
 def favicon_link_tags() -> str:
     """Embed favicon as data URIs so standalone HTML reports work offline."""
@@ -569,7 +579,7 @@ def niche_report_to_xml(report: NicheReport) -> str:
 
 def save_report(report: NicheReport) -> dict[str, Path]:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    base = reports_dir() / f"{slugify(report.query.keywords)}-{stamp}"
+    base = tenant_reports_dir() / f"{slugify(report.query.keywords)}-{stamp}"
     paths = {
         "md": base.with_suffix(".md"),
         "json": base.with_suffix(".json"),

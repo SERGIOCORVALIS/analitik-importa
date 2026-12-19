@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Analitik Importa — платформа селлера и импорта из Китая</title>
+  <meta
+    name="description"
+    content="Сначала маржа, потом закупка: юнит-экономика Китай → WB, Ozon и Яндекс Маркет в одном кабинете селлера."
+  />
+  <link rel="canonical" href="https://analitik-importa.ru/" />
+  <meta property="og:url" content="https://analitik-importa.ru/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Analitik Importa — импорт из Китая и маркетплейсы РФ" />
+  <meta
+    property="og:description"
+    content="Кабинет селлера: ниша, юнит-экономика, склад, заказы и реклама. Цифры продаж только из API."
+  />
+  <meta property="og:locale" content="ru_RU" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Analitik Importa" />
+  <meta
+    name="twitter:description"
+    content="Юнит-экономика и кабинет селлера для поставок из Китая на WB, Ozon и Яндекс Маркет."
+  />
+  <script src="schema-ld.js"></script>
+  <link rel="stylesheet" href="fonts.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main">К содержимому</a>
+
+  <header class="topbar">
+    <div class="nav-flyout" id="navFlyout">
+      <button
+        type="button"
+        class="icon-btn nav-trigger"
+        id="menuOpen"
+        aria-label="Меню разделов"
+        aria-controls="navMenu"
+        aria-expanded="false"
+        aria-haspopup="true"
+      >
+        <span class="nav-dots" aria-hidden="true">⋯</span>
+      </button>
+      <nav id="navMenu" class="nav-menu" aria-label="Разделы сайта">
+        <a href="#channels">Каналы продаж</a>
+        <a href="#info">Информация</a>
+        <a href="#features">Возможности</a>
+        <a href="#about">Описание</a>
+        <a href="#howto">Как это работает</a>
+        <a href="#pricing">Тарифы</a>
+        <a href="#services">Услуги</a>
+        <a href="#partners">Партнёры</a>
+        <a href="#help">Помощь</a>
+      </nav>
+    </div>
+    <a class="logo" href="#top" aria-label="Аналитик Импорта — наверх">
+      <span class="logo-mark" aria-hidden="true">AI</span>
+      <span class="logo-text">Аналитик Импорта</span>
+    </a>
+    <div class="topbar-actions">
+      <button type="button" class="btn btn-reg" id="loginOpenTop" data-open-login>
+        Вход
+      </button>
+      <button type="button" class="btn btn-reg" id="regOpenTop" data-open-reg>
+        Регистрация
+      </button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="hero-inner">
+        <h1>Платформа для управления продажами и импортом из Китая</h1>
+        <p class="hero-lead">
+          Синхронизируйте товары и заказы на маркетплейсах, считайте прибыль и ДРР,
+          находите ниши и проверяйте юнит-экономику до закупки — всё в одном окне.
+        </p>
+
+        <form class="hero-form" id="heroTrialForm" novalidate>
+          <label class="sr-only" for="heroPhone">Номер телефона</label>
+          <input
+            id="heroPhone"
+            name="phone"
+            type="tel"
+            inputmode="tel"
+            autocomplete="tel"
+            placeholder="+7(___)-___-__-__ (необязательно)"
+            maxlength="18"
+          />
+          <button type="submit" class="btn btn-primary btn-xl">Попробовать бесплатно</button>
+          <p class="legal-line">
+            Нажимая кнопку «Попробовать бесплатно», я принимаю
+            <button type="button" class="linkish" data-doc="public_offer">публичную оферту</button>,
+            <button type="button" class="linkish" data-doc="user_agreement">пользовательское соглашение</button>
+            и
+            <button type="button" class="linkish" data-doc="privacy_policy">политику конфиденциальности</button>.
+            Аккаунт создаётся в кабинете по email и паролю.
+          </p>
+          <label class="check-row">
+            <input type="checkbox" id="heroMarketing" name="marketing" />
+            <span>
+              Я даю
+              <button type="button" class="linkish" data-doc="consent_marketing">согласие</button>
+              на рекламные коммуникации
+            </span>
+          </label>
+          <p class="form-error" id="heroPhoneError" hidden>Укажите корректный номер телефона РФ.</p>
+        </form>
+
+        <ul class="hero-chips" aria-label="Ключевые возможности">
+          <li>
+            <span class="chip-icon" aria-hidden="true">📦</span>
+            <span>Каналы МП</span>
+          </li>
+          <li>
+            <span class="chip-icon" aria-hidden="true">📊</span>
+            <span>Аналитика и ДРР</span>
+          </li>
+          <li>
+            <span class="chip-icon" aria-hidden="true">🧮</span>
+            <span>Импорт CNY → RUB</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band cards-band" id="channels" aria-labelledby="channelsTitle">
+      <div class="wrap">
+        <p class="eyebrow">Каналы продаж</p>
+        <h2 id="channelsTitle">Сайт, маркетплейсы и сигнал для импорта</h2>
+        <p class="section-lead">
+          Подключаете магазины ключами API — заказы и остатки в одном кабинете.
+        </p>
+        <div class="feature-cards">
+          <article class="feature-card">
+            <h3>Сайт как канал</h3>
+            <p>
+              Своя витрина из каталога: покупатели сайта и заказы рядом с маркетплейсами,
+              без отдельной тяжёлой CMS и разрозненных таблиц.
+            </p>
+          </article>
+          <article class="feature-card">
+            <h3>Маркетплейсы РФ</h3>
+            <p>
+              Живые кабинеты: <strong>Ozon</strong>, <strong>Wildberries</strong>, Яндекс Маркет,
+              Avito и свой сайт. Мегамаркет — только сохранение ключей.
+              AliExpress и VK как API продавца ещё не подключены.
+            </p>
+          </article>
+          <article class="feature-card">
+            <h3>Внешний сигнал и импорт</h3>
+            <p>
+              Поиск ниши (MPSTATS), ценовой коридор eBay и каталог Amazon (цена/рейтинг,
+              не объём продаж в РФ) + юнит-экономика до оплаты партии в Китае.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section tint" id="info" aria-labelledby="infoTitle">
+      <div class="wrap">
+        <p class="eyebrow">Информация</p>
+        <h2 id="infoTitle">Что такое Аналитик Импорта</h2>
+        <p class="section-lead">
+          Кабинет селлера и импортёра: сайт, Ozon, Wildberries, Яндекс Маркет и другие каналы,
+          склад, реклама, отзывы и закупка из Китая. Сначала считаете маржу (CNY → RUB),
+          потом закупаете и масштабируете. Цифры продаж берём только из API и отчётов —
+          ничего не выдумываем.
+        </p>
+        <div class="grid-3">
+          <article>
+            <h3>Единый склад</h3>
+            <p>Свой склад + остатки FBO/FBS маркетплейсов в одной модели учёта.</p>
+          </article>
+          <article>
+            <h3>Аналитика импорта</h3>
+            <p>Ниши, юнит-экономика ¥→₽, план закупок и рейтинг товаров.</p>
+          </article>
+          <article>
+            <h3>Реклама и алерты</h3>
+            <p>Сводка кампаний и сигналы по дефициту без ручного сбора из кабинетов.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section light" id="features" aria-labelledby="featuresTitle">
+      <div class="wrap">
+        <p class="eyebrow">Возможности</p>
+        <h2 id="featuresTitle">Всё для селлера — и контур импорта из Китая</h2>
+        <p class="section-lead">
+          Заказы, остатки, аналитика МП, продвижение и отдельный блок закупки — как в кабинете
+          Аналитик Импорта, без обещаний цифр, которых нет в API.
+        </p>
+        <div class="grid-6">
+          <article>
+            <span aria-hidden="true">🛒</span>
+            <h3>Заказы в одной ленте</h3>
+            <p>Заказы Wildberries, Ozon и сайта в общем списке: фильтр по каналу и статусу, отгрузки и задачи для команды.</p>
+          </article>
+          <article>
+            <span aria-hidden="true">📦</span>
+            <h3>Товары и мультисклад</h3>
+            <p>Каталог, цены, свой склад и схемы FBO / FBS / DBS, выгрузки и план поставок на склады маркетплейсов.</p>
+          </article>
+          <article>
+            <span aria-hidden="true">💹</span>
+            <h3>Прибыль и убытки</h3>
+            <p>Комиссии, логистика, штрафы, маркетинг, налог и себестоимость — чтобы видеть реальную маржу.</p>
+          </article>
+          <article>
+            <span aria-hidden="true">📢</span>
+            <h3>Реклама и ДРР</h3>
+            <p>Ozon и Wildberries: сначала экономика SKU, потом бюджет. VK Реклама и Яндекс Директ пока внешние кабинеты — API в Analitik Importa не подключён.</p>
+          </article>
+          <article>
+            <span aria-hidden="true">💬</span>
+            <h3>Диалоги и шаблоны</h3>
+            <p>Отзывы, вопросы покупателей и готовые ответы — единый контур общения с клиентом.</p>
+          </article>
+          <article>
+            <span aria-hidden="true">🌏</span>
+            <h3>Закупка из Китая</h3>
+            <p>Автопоиск ниш, план закупки, расчёт карго и маржи CNY → RUB до отправки партии.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section dark-panel" id="about" aria-labelledby="aboutTitle">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow on-dark">Описание</p>
+          <h2 id="aboutTitle">Считайте до закупки — продавайте осознанно</h2>
+          <p>
+            Аналитик Импорта объединяет внутреннюю аналитику вашего магазина и внешние сигналы спроса.
+            Источники честно разделены: MPSTATS — WB / Ozon / Яндекс Маркет; Amazon Creators API —
+            каталог, цена и рейтинг, не объём продаж в РФ; eBay — ценовой коридор.
+          </p>
+          <ul class="checklist">
+            <li>Внутренняя аналитика — ваши продажи, прибыль, остатки и реклама после подключения API</li>
+            <li>Внешняя аналитика — спрос и конкуренция (MPSTATS: WB / Ozon / Яндекс Маркет)</li>
+            <li>Amazon Creators — каталог, цена и рейтинг; не объём продаж в РФ</li>
+            <li>Юнит-экономика импорта: CNY, карго, комиссии → маржа в ₽ до оплаты партии</li>
+          </ul>
+        </div>
+        <div class="about-art" aria-hidden="true">
+          <div class="float-card c1">Сводка · прибыль</div>
+          <div class="float-card c2">Ниша · балл</div>
+          <div class="float-card c3">Маржа · CNY→RUB</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section light" id="howto" aria-labelledby="howtoTitle">
+      <div class="wrap">
+        <p class="eyebrow">Как это работает</p>
+        <h2 id="howtoTitle">Три шага до рабочего кабинета</h2>
+        <p class="section-lead">
+          Регистрация → ключи каналов → ниша и юнит-экономика до закупки в Китае.
+        </p>
+        <div class="grid-3">
+          <article>
+            <h3>1. Зарегистрируйтесь</h3>
+            <p>
+              Укажите email и пароль, отметьте согласия 152-ФЗ. Откроется кабинет с меню проекта.
+              Телефон можно указать для связи — он не заменяет email.
+            </p>
+          </article>
+          <article>
+            <h3>2. Подключите каналы</h3>
+            <p>
+              В настройках добавьте ключи Seller API (Ozon, WB и др.). Без ключей доступны демо
+              и расчёты юнит-экономики на ваших цифрах.
+            </p>
+          </article>
+          <article>
+            <h3>3. Ниша и маржа</h3>
+            <p>
+              В блоке «Закупки из Китая» оцените спрос и посчитайте прибыль до закупки.
+              Потом ведите заказы, склад и рекламу в том же кабинете.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section tint" id="pricing" aria-labelledby="pricingTitle">
+      <div class="wrap">
+        <p class="eyebrow">Тарифы</p>
+        <h2 id="pricingTitle">Начните с пробного периода</h2>
+        <p class="section-lead">
+          Оплата онлайн пока в подготовке: живой эквайер и СБП подключатся отдельно.
+          Сейчас можно зарегистрироваться, открыть демо и считать юнит-экономику на своих цифрах.
+          Пробный доступ активируется после email-регистрации и согласий 152-ФЗ.
+          Вопросы по тарифам:
+          <a class="linkish" href="mailto:support@analitik-importa.ru">support@analitik-importa.ru</a>.
+        </p>
+        <div class="pricing">
+          <article>
+            <h3>Пробный</h3>
+            <p class="price">0 ₽</p>
+            <p>
+              Знакомство с кабинетом без оплаты. Регистрация с согласиями 152-ФЗ или демо без
+              персональных данных. Доступны меню проекта, юнит-экономика, история отчётов и
+              подключение ключей API. Ограничение: онлайн-оплата тарифов ещё не включена —
+              это бесплатный старт, а не «скрытая подписка».
+            </p>
+            <button type="button" class="btn btn-primary" data-open-reg>Попробовать бесплатно</button>
+          </article>
+          <article class="featured">
+            <h3>Старт</h3>
+            <p class="price">скоро</p>
+            <p>
+              Для одного селлера: каналы Ozon и Wildberries, единая лента заказов, склад и
+              остатки, базовая аналитика прибыли и юнит-экономика импорта Китай → РФ.
+              Цена и срок публикации тарифа появятся после подключения эквайера; до этого
+              можно работать в пробном режиме и писать на поддержку.
+            </p>
+            <button type="button" class="btn btn-outline" data-open-reg>Создать аккаунт</button>
+          </article>
+          <article>
+            <h3>Про</h3>
+            <p class="price">скоро</p>
+            <p>
+              Расширенный контур: реклама и ДРР, поиск ниши MPSTATS, несколько складов,
+              доступ для команды, диалоги с покупателями и расширенные отчёты.
+              Подходит, когда уже ведёте закупки из Китая и несколько каналов продаж.
+              Условия и цена — по запросу на
+              <a class="linkish" href="mailto:support@analitik-importa.ru">support@analitik-importa.ru</a>.
+            </p>
+            <button type="button" class="btn btn-outline" data-open-reg>Создать аккаунт</button>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section light" id="services" aria-labelledby="servicesTitle">
+      <div class="wrap">
+        <p class="eyebrow">Услуги</p>
+        <h2 id="servicesTitle">Поможем запустить контур, а не «просто сайт»</h2>
+        <p class="section-lead">
+          Мы помогаем не «сделать красивый сайт», а запустить рабочий контур: ключи API,
+          сверка остатков, первая сводка прибыли и расчёт маржи до закупки партии.
+          Заявка на услугу:
+          <a class="linkish" href="mailto:support@analitik-importa.ru">support@analitik-importa.ru</a>
+          — опишите нишу, каналы и текущий этап.
+        </p>
+        <div class="grid-3">
+          <article>
+            <h3>Онбординг на маркетплейсы</h3>
+            <p>
+              Подключаем Seller API (Ozon, Wildberries и др.), проверяем, что ключи живые,
+              сверяем остатки FBO/FBS с вашим учётом и собираем первую сводку прибыли в кабинете.
+              На выходе: понятный статус каналов и чеклист, что ещё нужно донастроить.
+            </p>
+          </article>
+          <article>
+            <h3>Ниша и юнит-экономика</h3>
+            <p>
+              Разбираем категорию по доступным источникам (MPSTATS / публичный сигнал),
+              считаем маржу Китай → РФ: закупка CNY, карго, комиссии, реклама, брак.
+              Даём вердикт брать / тестировать / пропустить — без выдуманных «миллионов продаж».
+            </p>
+          </article>
+          <article>
+            <h3>Настройка рекламы и ДРР</h3>
+            <p>
+              Схема контроля рекламы по каналам: сначала экономика карточки и целевой ДРР,
+              потом ставки и бюджет. Помогаем связать отчёты Ozon / WB с юнит-экономикой SKU,
+              чтобы бюджет не съедал маржу импорта.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section tint" id="partners" aria-labelledby="partnersTitle">
+      <div class="wrap">
+        <p class="eyebrow">Партнёры</p>
+        <h2 id="partnersTitle">Партнёрская программа</h2>
+        <p class="section-lead">
+          Реферальная и агентская программа в подготовке. Логотипы и условия появятся только
+          после реальных договоров — без чужих брендов «для красоты».
+          Предложения о партнёрстве:
+          <a class="linkish" href="mailto:support@analitik-importa.ru">support@analitik-importa.ru</a>.
+        </p>
+        <div class="partner-slots" aria-hidden="true">
+          <div></div><div></div><div></div><div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section dark-panel" id="help" aria-labelledby="helpTitle">
+      <div class="wrap">
+        <p class="eyebrow on-dark">Помощь</p>
+        <h2 id="helpTitle">Документы и частые вопросы</h2>
+        <p class="section-lead">
+          Документы 152-ФЗ открываются на этой странице в модальном окне.
+          По техническим вопросам, доступу и тарифам пишите на
+          <a class="linkish" href="mailto:support@analitik-importa.ru">support@analitik-importa.ru</a>
+          — ответим в рабочие дни.
+        </p>
+        <div class="help-grid">
+          <div>
+            <h3>Документы</h3>
+            <ul class="link-list">
+              <li><button type="button" class="linkish" data-doc="privacy_policy">Политика конфиденциальности</button></li>
+              <li><button type="button" class="linkish" data-doc="user_agreement">Пользовательское соглашение</button></li>
+              <li><button type="button" class="linkish" data-doc="consent_pd_processing">Согласие на обработку ПДн</button></li>
+              <li><button type="button" class="linkish" data-doc="public_offer">Публичная оферта</button></li>
+            </ul>
+            <p class="help-contact">
+              Email поддержки:
+              <a class="linkish" href="mailto:support@analitik-importa.ru">support@analitik-importa.ru</a>
+            </p>
+          </div>
+          <div>
+            <h3>FAQ</h3>
+            <details>
+              <summary>Как зарегистрироваться?</summary>
+              <p>
+                Нажмите «Регистрация» или «Попробовать бесплатно». Нужны email, пароль (от 10 символов)
+                и все обязательные согласия (*). Телефон желателен, но не обязателен.
+              </p>
+            </details>
+            <details>
+              <summary>Нужны ли API-ключи сразу?</summary>
+              <p>
+                Нет. Можно зарегистрироваться или открыть демо; ключи Ozon/WB и других каналов
+                добавляются позже в «Настройки».
+              </p>
+            </details>
+            <details>
+              <summary>Почему нет «продаж Amazon в РФ»?</summary>
+              <p>
+                Amazon Creators API даёт каталог, цену и рейтинг — это не объём продаж на российских МП.
+                Продажи в РФ смотрим через MPSTATS и ваши Seller API.
+              </p>
+            </details>
+            <details>
+              <summary>Как открыть политику и соглашение?</summary>
+              <p>
+                На лендинге документы открываются в модальном окне на месте — без перехода в кабинет.
+              </p>
+            </details>
+            <details>
+              <summary>Как связаться с поддержкой?</summary>
+              <p>
+                Напишите на
+                <a class="linkish" href="mailto:support@analitik-importa.ru">support@analitik-importa.ru</a>:
+                доступ, тарифы, онбординг, ошибка API. Укажите email аккаунта и кратко суть вопроса.
+              </p>
+            </details>
+            <details>
+              <summary>Как работает Сбер ID?</summary>
+              <p>
+                Кнопки ведут в раздел «Аккаунт» кабинета. Живой OAuth — только после ключей
+                приложения в файле окружения; без них используйте email-вход.
+              </p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <div>
+        <strong>Аналитик Импорта</strong>
+        <p>Правообладатель: Панков Сергей Владимирович</p>
+        <p class="fine">Все права защищены.</p>
+      </div>
+      <div class="footer-links">
+        <button type="button" class="linkish" data-open-login>Вход</button>
+        <button type="button" class="linkish" data-open-reg>Регистрация</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Registration modal -->
+  <div
+    id="regModal"
+    class="modal"
+    hidden
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="regTitle"
+  >
+    <div class="modal-panel reg-panel">
+      <button type="button" class="icon-btn ghost modal-close" id="regClose" aria-label="Закрыть">×</button>
+      <h2 id="regTitle">Регистрация</h2>
+      <p class="modal-lead">
+        Email, пароль и обязательные согласия (*) — аккаунт создаётся сразу.
+        После успеха откроется личный кабинет. Телефон необязателен.
+      </p>
+
+      <form id="regForm" class="reg-form" novalidate>
+        <label class="field" for="regEmail">
+          <span class="field-label">Email <abbr title="обязательно">*</abbr></span>
+          <input
+            id="regEmail"
+            name="email"
+            type="email"
+            autocomplete="username"
+            placeholder="you@example.com"
+            required
+          />
+        </label>
+        <label class="field" for="regPassword">
+          <span class="field-label">Пароль <abbr title="обязательно">*</abbr></span>
+          <input
+            id="regPassword"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Не менее 10 символов"
+            minlength="10"
+            required
+          />
+        </label>
+        <label class="field" for="regPassword2">
+          <span class="field-label">Повтор пароля <abbr title="обязательно">*</abbr></span>
+          <input
+            id="regPassword2"
+            name="password2"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Повторите пароль"
+            minlength="10"
+            required
+          />
+        </label>
+        <label class="field" for="regPhone">
+          <span class="field-label">Телефон <em>(необязательно)</em></span>
+          <input
+            id="regPhone"
+            name="phone"
+            type="tel"
+            inputmode="tel"
+            autocomplete="tel"
+            placeholder="+7(___)-___-__-__"
+            maxlength="18"
+          />
+        </label>
+
+        <fieldset class="consents">
+          <legend>Согласия</legend>
+          <label class="check-row" for="regPd">
+            <input type="checkbox" id="regPd" name="pd" required />
+            <span class="check-text">
+              Согласие на
+              <button type="button" class="linkish" data-doc="consent_pd_processing">обработку и хранение ПДн</button>
+              <abbr title="обязательно">*</abbr>
+            </span>
+          </label>
+          <label class="check-row" for="regAgreement">
+            <input type="checkbox" id="regAgreement" name="agreement" required />
+            <span class="check-text">
+              Принимаю
+              <button type="button" class="linkish" data-doc="user_agreement">соглашение</button>
+              и
+              <button type="button" class="linkish" data-doc="privacy_policy">политику</button>
+              <abbr title="обязательно">*</abbr>
+            </span>
+          </label>
+          <label class="check-row" for="regCross">
+            <input type="checkbox" id="regCross" name="cross_border" required />
+            <span class="check-text">
+              Согласие на
+              <button type="button" class="linkish" data-doc="consent_cross_border">трансграничную передачу</button>
+              <abbr title="обязательно">*</abbr>
+            </span>
+          </label>
+          <label class="check-row" for="regMarketing">
+            <input type="checkbox" id="regMarketing" name="marketing" />
+            <span class="check-text">
+              Согласие на
+              <button type="button" class="linkish" data-doc="consent_marketing">рекламу</button>
+            </span>
+          </label>
+        </fieldset>
+
+        <p class="form-error" id="regError" hidden></p>
+        <p class="form-success" id="regSuccess" hidden></p>
+
+        <button type="submit" class="btn btn-primary btn-xl" id="regSubmit" disabled>
+          Создать кабинет
+        </button>
+      </form>
+
+      <div class="sber-block">
+        <p class="sber-label">Или войти через</p>
+        <div class="sber-row">
+          <a class="btn btn-sber" id="sberIdLink" href="#sber-id">Сбер ID</a>
+          <a class="btn btn-sber-biz" id="sberBizLink" href="#sber-biz">СберБизнес</a>
+        </div>
+        <p class="fine sber-note" id="sberNote">
+          Без ключей приложения Сбера в окружении OAuth недоступен — используйте email и пароль.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login modal -->
+  <div
+    id="loginModal"
+    class="modal"
+    hidden
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="loginTitle"
+  >
+    <div class="modal-panel login-panel">
+      <button type="button" class="icon-btn ghost modal-close" id="loginClose" aria-label="Закрыть">×</button>
+      <h2 id="loginTitle">Вход</h2>
+      <p class="modal-lead">Укажите email и пароль аккаунта Аналитик Импорта.</p>
+      <form id="loginForm" class="login-form" novalidate>
+        <label class="field" for="loginEmail">
+          <span class="field-label">Email</span>
+          <input
+            id="loginEmail"
+            name="email"
+            type="email"
+            autocomplete="username"
+            placeholder="you@example.com"
+            required
+          />
+        </label>
+        <label class="field" for="loginPassword">
+          <span class="field-label">Пароль</span>
+          <input
+            id="loginPassword"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Пароль"
+            minlength="1"
+            required
+          />
+        </label>
+        <p class="form-error" id="loginError" hidden></p>
+        <button type="submit" class="btn btn-primary btn-xl" id="loginSubmit">
+          Войти
+        </button>
+      </form>
+      <p class="login-switch">
+        <button type="button" class="linkish" id="forgotPassword" data-open-reset>Забыли пароль?</button>
+      </p>
+      <p class="login-switch">
+        Нет аккаунта?
+        <button type="button" class="linkish" data-open-reg data-close-login>Регистрация</button>
+      </p>
+    </div>
+  </div>
+
+  <!-- Password reset modal -->
+  <div
+    id="resetModal"
+    class="modal"
+    hidden
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="resetTitle"
+  >
+    <div class="modal-panel login-panel">
+      <button type="button" class="icon-btn ghost modal-close" id="resetClose" aria-label="Закрыть">×</button>
+      <h2 id="resetTitle">Сброс пароля</h2>
+      <p class="modal-lead" id="resetLead">Укажите email. Если SMTP не настроен, письмо не уйдёт — это будет сказано после запроса.</p>
+      <form id="resetRequestForm" class="login-form" novalidate>
+        <label class="field" for="resetEmail">
+          <span class="field-label">Email</span>
+          <input
+            id="resetEmail"
+            name="email"
+            type="email"
+            autocomplete="username"
+            placeholder="you@example.com"
+            required
+          />
+        </label>
+        <p class="form-error" id="resetRequestError" hidden></p>
+        <p class="form-success" id="resetRequestOk" hidden></p>
+        <button type="submit" class="btn btn-primary btn-xl" id="resetRequestSubmit">
+          Отправить ссылку
+        </button>
+      </form>
+      <form id="resetConfirmForm" class="login-form" hidden novalidate>
+        <input type="hidden" id="resetToken" name="token" />
+        <label class="field" for="resetPassword">
+          <span class="field-label">Новый пароль</span>
+          <input
+            id="resetPassword"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            minlength="10"
+            required
+          />
+        </label>
+        <label class="field" for="resetPassword2">
+          <span class="field-label">Повтор пароля</span>
+          <input
+            id="resetPassword2"
+            name="password2"
+            type="password"
+            autocomplete="new-password"
+            minlength="10"
+            required
+          />
+        </label>
+        <p class="form-error" id="resetConfirmError" hidden></p>
+        <p class="form-success" id="resetConfirmOk" hidden></p>
+        <button type="submit" class="btn btn-primary btn-xl" id="resetConfirmSubmit">
+          Сохранить пароль
+        </button>
+      </form>
+      <p class="login-switch">
+        <button type="button" class="linkish" data-open-login data-close-reset>Вернуться ко входу</button>
+      </p>
+    </div>
+  </div>
+
+  <!-- Legal document modal -->
+  <div
+    id="docModal"
+    class="modal"
+    hidden
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="docTitle"
+  >
+    <div class="modal-panel doc-panel">
+      <button type="button" class="icon-btn ghost modal-close" id="docClose" aria-label="Закрыть">×</button>
+      <h2 id="docTitle">Документ</h2>
+      <div id="docBody" class="doc-body"></div>
+    </div>
+  </div>
+
+  <div class="backdrop" id="backdrop" hidden></div>
+
+  <div class="cookie-banner" id="cookieBanner" hidden>
+    <p>Маркетинговые cookie и Яндекс Метрика включаются только после согласия. Отказ не мешает регистрации.</p>
+    <button type="button" class="btn btn-primary" id="cookieAccept">Разрешить аналитику</button>
+    <button type="button" class="btn" id="cookieDecline">Отклонить</button>
+  </div>
+
+  <script src="legal-content.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

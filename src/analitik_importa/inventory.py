@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from analitik_importa.config import Settings
+from analitik_importa.shop_credentials import iter_channel_cabinets, merge_sum_maps
 from analitik_importa.storage import Book
 
 STATUS_URGENT = "Срочно заказать"
@@ -46,15 +47,32 @@ class MpSnapshot:
     wb_warehouses: list[dict[str, Any]] = field(default_factory=list)
     ozon_sales: dict[str, dict[str, float]] = field(default_factory=dict)
     wb_sales: dict[str, dict[str, float]] = field(default_factory=dict)
-    connected: dict[str, bool] = field(default_factory=lambda: {"ozon": False, "wb": False})
+    ym_price: dict[str, float] = field(default_factory=dict)
+    ym_stock: dict[str, dict[str, int]] = field(default_factory=dict)
+    ym_sales: dict[str, dict[str, float]] = field(default_factory=dict)
+    avito_price: dict[str, float] = field(default_factory=dict)
+    avito_stock: dict[str, dict[str, int]] = field(default_factory=dict)
+    avito_sales: dict[str, dict[str, float]] = field(default_factory=dict)
+    avito_item_status: dict[str, str] = field(default_factory=dict)
+    connected: dict[str, bool] = field(
+        default_factory=lambda: {"ozon": False, "wb": False, "ym": False, "avito": False}
+    )
+    shop_sources: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
 
-def collect_ozon(snap: MpSnapshot, s: Settings) -> None:
+def _shop_label(shop: dict[str, Any] | None, channel: str) -> str:
+    if shop:
+        return str(shop.get("name") or f"shop#{shop.get('id')}")
+    return f"{channel} (.env)"
+
+
+def collect_ozon(snap: MpSnapshot, s: Settings, *, label: str | None = None) -> None:
     if not (s.ozon_client_id and s.ozon_api_key):
         return
     from analitik_importa.clients.ozon_seller import OzonSellerClient
 
+    tag = label or "Ozon"
     try:
         client = OzonSellerClient(s)
         offer_ids = [p["offer_id"] for p in client.list_products() if p.get("offer_id")]
@@ -69,24 +87,30 @@ def collect_ozon(snap: MpSnapshot, s: Settings) -> None:
                 snap.ozon_price[offer] = d["price"]
             if d.get("sku"):
                 sku_to_offer[str(d["sku"])] = offer
-        snap.ozon_stock = client.stocks_by_offer()
+        stocks = client.stocks_by_offer()
+        merge_sum_maps(snap.ozon_stock, stocks, ("fbo", "fbs", "fbo_reserved", "fbs_reserved"))
         today = date.today()
         # Inclusive window of exactly window_days calendar days (matches per_day divisor below).
         by_sku = client.sales_by_sku(today - timedelta(days=snap.window_days - 1), today)
+        sales_by_offer: dict[str, dict[str, float]] = {}
         for ozon_sku, m in by_sku.items():
             offer = sku_to_offer.get(ozon_sku)
             if offer:
-                snap.ozon_sales[offer] = m
+                sales_by_offer[offer] = m
+        merge_sum_maps(snap.ozon_sales, sales_by_offer, ("units", "revenue"))
         snap.connected["ozon"] = True
+        if tag not in snap.shop_sources:
+            snap.shop_sources.append(tag)
     except Exception as exc:  # keep the dashboard up when Seller API/network fails
-        snap.errors.append(f"Ozon: {exc}")
+        snap.errors.append(f"{tag}: {exc}")
 
 
-def collect_wb(snap: MpSnapshot, s: Settings) -> None:
+def collect_wb(snap: MpSnapshot, s: Settings, *, label: str | None = None) -> None:
     if not s.wb_api_token:
         return
     from analitik_importa.clients.wb_seller import WbSellerClient
 
+    tag = label or "Wildberries"
     try:
         client = WbSellerClient(s)
         cards = client.cards()
@@ -100,9 +124,9 @@ def collect_wb(snap: MpSnapshot, s: Settings) -> None:
                 if nm in nm_to_sku and p.get("discounted"):
                     snap.wb_price[nm_to_sku[nm]] = p["discounted"]
         except Exception as exc:
-            snap.errors.append(f"WB цены: {exc}")
+            snap.errors.append(f"{tag} цены: {exc}")
         rows = client.stocks()
-        snap.wb_warehouses = rows
+        snap.wb_warehouses.extend(rows)
         for r in rows:
             agg = snap.wb_stock.setdefault(r["sku"], {"qty": 0, "to_client": 0, "from_client": 0})
             agg["qty"] += r["qty"]
@@ -118,14 +142,82 @@ def collect_wb(snap: MpSnapshot, s: Settings) -> None:
             agg["units"] += sign
             agg["revenue"] += sign * sale["price"]
         snap.connected["wb"] = True
+        if tag not in snap.shop_sources:
+            snap.shop_sources.append(tag)
     except Exception as exc:
-        snap.errors.append(f"Wildberries: {exc}")
+        snap.errors.append(f"{tag}: {exc}")
 
 
-def collect_snapshot(s: Settings, window_days: int | None = None) -> MpSnapshot:
+def collect_ym(snap: MpSnapshot, s: Settings, *, label: str | None = None) -> None:
+    if not (s.ym_campaign_id and s.ym_api_token):
+        return
+    from analitik_importa.clients.ym_seller import YmSellerClient
+
+    tag = label or "Яндекс.Маркет"
+    try:
+        client = YmSellerClient(s)
+        stocks = client.stocks_by_offer()
+        merge_sum_maps(snap.ym_stock, stocks, ("qty",))
+        for oid, price in client.offer_prices().items():
+            snap.ym_price.setdefault(oid, price)
+            snap.names.setdefault(oid, oid)
+        sales = client.sales_by_sku(snap.window_days)
+        merge_sum_maps(snap.ym_sales, sales, ("units", "revenue"))
+        snap.connected["ym"] = True
+        if tag not in snap.shop_sources:
+            snap.shop_sources.append(tag)
+    except Exception as exc:
+        snap.errors.append(f"{tag}: {exc}")
+
+
+def collect_avito(snap: MpSnapshot, s: Settings, *, label: str | None = None) -> None:
+    if not (s.avito_client_id and s.avito_client_secret):
+        return
+    from analitik_importa.clients.avito_seller import AvitoSellerClient
+
+    tag = label or "Авито"
+    try:
+        client = AvitoSellerClient(s)
+        for it in client.all_items():
+            sku = str(it.get("id") or "")
+            if not sku:
+                continue
+            if it.get("title"):
+                snap.names.setdefault(sku, str(it["title"]))
+            snap.avito_item_status[sku] = str(it.get("status") or "")
+            price = it.get("price")
+            try:
+                if price is not None:
+                    snap.avito_price[sku] = float(price)
+            except (TypeError, ValueError):
+                pass
+            if str(it.get("status") or "").lower() == "active":
+                agg = snap.avito_stock.setdefault(sku, {"qty": 0})
+                agg["qty"] += 1
+        sales = client.sales_by_sku(snap.window_days)
+        merge_sum_maps(snap.avito_sales, sales, ("units", "revenue"))
+        snap.connected["avito"] = True
+        if tag not in snap.shop_sources:
+            snap.shop_sources.append(tag)
+    except Exception as exc:
+        snap.errors.append(f"{tag}: {exc}")
+
+
+def collect_snapshot(
+    s: Settings,
+    window_days: int | None = None,
+    book: Book | None = None,
+) -> MpSnapshot:
+    """Pull Ozon/WB/YM/Avito for every connected shop (+ .env fallback). Stocks/sales summed by SKU."""
     snap = MpSnapshot(window_days=window_days or s.sales_window_days)
-    collect_ozon(snap, s)
-    collect_wb(snap, s)
+    for shop, cabinet in iter_channel_cabinets(s, "ozon", book):
+        collect_ozon(snap, cabinet, label=_shop_label(shop, "Ozon"))
+    for shop, cabinet in iter_channel_cabinets(s, "wb", book):
+        collect_wb(snap, cabinet, label=_shop_label(shop, "Wildberries"))
+    for shop, cabinet in iter_channel_cabinets(s, "ym", book):
+        collect_ym(snap, cabinet, label=_shop_label(shop, "Яндекс.Маркет"))
+    for shop, cabinet in iter_channel_cabinets(s, "avito", book):
+        collect_avito(snap, cabinet, label=_shop_label(shop, "Авито"))
     return snap
 
 
@@ -151,7 +243,15 @@ def build_inventory(book: Book, snap: MpSnapshot, s: Settings) -> list[dict[str,
     own = book.own_stock()
     transit = book.in_transit()
     products = {p["sku"]: p for p in book.products()}
-    skus = set(products) | set(own) | set(snap.ozon_stock) | set(snap.wb_stock) | set(transit)
+    skus = (
+        set(products)
+        | set(own)
+        | set(snap.ozon_stock)
+        | set(snap.wb_stock)
+        | set(snap.ym_stock)
+        | set(snap.avito_stock)
+        | set(transit)
+    )
 
     rows = []
     for sku in sorted(skus):
@@ -159,24 +259,40 @@ def build_inventory(book: Book, snap: MpSnapshot, s: Settings) -> list[dict[str,
         active = bool(p.get("active", 1)) if p else True
         oz = snap.ozon_stock.get(sku, {})
         wb = snap.wb_stock.get(sku, {})
+        ym = snap.ym_stock.get(sku, {})
+        av = snap.avito_stock.get(sku, {})
         tracked = sku in own
         own_qty = own[sku] if tracked else max(oz.get("fbs", 0), 0)
-        physical = own_qty + oz.get("fbo", 0) + wb.get("qty", 0) + wb.get("to_client", 0)
+        physical = (
+            own_qty
+            + oz.get("fbo", 0)
+            + wb.get("qty", 0)
+            + wb.get("to_client", 0)
+            + ym.get("qty", 0)
+            + av.get("qty", 0)
+        )
         oz_units = snap.ozon_sales.get(sku, {}).get("units", 0.0)
         wb_units = snap.wb_sales.get(sku, {}).get("units", 0.0)
-        per_day = max(0.0, (oz_units + wb_units) / snap.window_days)
+        ym_units = snap.ym_sales.get(sku, {}).get("units", 0.0)
+        av_units = snap.avito_sales.get(sku, {}).get("units", 0.0)
+        per_day = max(0.0, (oz_units + wb_units + ym_units + av_units) / snap.window_days)
         lead = int(p.get("lead_time_days") or s.lead_time_days)
         safety = int(p.get("safety_days") if p.get("safety_days") is not None else s.safety_days)
         cover = int(p["cover_days"]) if p.get("cover_days") is not None else s.cover_days
         status, order_qty, days = classify(per_day, physical, transit.get(sku, 0), lead, safety, cover)
         cost = float(p.get("cost_rub") or 0)
-        price = snap.ozon_price.get(sku) or snap.wb_price.get(sku)
+        price = (
+            snap.ozon_price.get(sku)
+            or snap.wb_price.get(sku)
+            or snap.ym_price.get(sku)
+            or snap.avito_price.get(sku)
+        )
 
         if not active:
             order_qty = 0
             action = "Неактивен"
         else:
-            mp_stock = oz.get("fbo", 0) + oz.get("fbs", 0) + wb.get("qty", 0)
+            mp_stock = oz.get("fbo", 0) + oz.get("fbs", 0) + wb.get("qty", 0) + ym.get("qty", 0) + av.get("qty", 0)
             action = ""
             if own_qty > 0 and per_day > 0 and mp_stock / per_day < 14:
                 action = "Отгрузить на МП"
@@ -196,10 +312,15 @@ def build_inventory(book: Book, snap: MpSnapshot, s: Settings) -> list[dict[str,
                 "ozon_reserved": oz.get("fbo_reserved", 0) + oz.get("fbs_reserved", 0),
                 "wb": wb.get("qty", 0),
                 "wb_to_client": wb.get("to_client", 0),
+                "ym": ym.get("qty", 0),
+                "avito": av.get("qty", 0),
+                "avito_status": snap.avito_item_status.get(sku, ""),
                 "physical": physical,
                 "in_transit": transit.get(sku, 0),
                 "sales_ozon": oz_units,
                 "sales_wb": wb_units,
+                "sales_ym": ym_units,
+                "sales_avito": av_units,
                 "per_day": round(per_day, 2),
                 "days_cover": round(days, 0) if days is not None else None,
                 "lead_time": lead,

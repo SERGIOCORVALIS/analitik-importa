@@ -111,8 +111,15 @@ def tax_for(mode: str, rate_pct: float, net_revenue: float, profit_before_tax: f
     if mode == "usn15":
         return max(0.0, profit_before_tax * rate), f"{rate_pct:g}% от прибыли (упрощённо, без минимального налога 1%)"
     if mode == "osno":
-        return 0.0, "ОСНО: НДС и налог на прибыль здесь не считаются"
+        return 0.0, "ОСНО: налог на прибыль считает бухгалтер; НДС — см. ставку в «Настройки → Налоги»"
     return 0.0, "Налог не учитывается"
+
+
+def vat_in_gross(gross: float, vat_pct: float | None) -> float:
+    """VAT amount already included in gross price (InSales-style display VAT)."""
+    if vat_pct is None or vat_pct < 0 or gross <= 0:
+        return 0.0
+    return round(gross * vat_pct / (100.0 + vat_pct), 2)
 
 
 def build_pnl(book: Book, s: Settings, d1: date, d2: date, by_mp: dict[str, MpFinance], errors: list[str] | None = None) -> Pnl:
@@ -135,17 +142,44 @@ def build_pnl(book: Book, s: Settings, d1: date, d2: date, by_mp: dict[str, MpFi
     )
     pnl.tax, pnl.tax_note = tax_for(s.tax_mode, s.tax_rate_pct, pnl.net_revenue, pnl.profit_before_tax)
     pnl.tax = round(pnl.tax, 2)
+    vat_pct = s.vat_pct()
+    if vat_pct is not None:
+        vat_amt = vat_in_gross(pnl.net_revenue, vat_pct)
+        skip = " · доставка без НДС" if s.vat_skip_delivery else ""
+        pnl.tax_note = (
+            f"{pnl.tax_note} · в выручке ~{vat_amt:,.0f} ₽ {s.vat_label()}{skip}"
+        ).replace(",", " ")
     return pnl
 
 
-def collect_mp_finance(s: Settings, d1: date, d2: date) -> tuple[dict[str, MpFinance], list[str]]:
+def _add_finance(dst: MpFinance, src: MpFinance) -> None:
+    dst.revenue += src.revenue
+    dst.returns += src.returns
+    dst.commission += src.commission
+    dst.logistics += src.logistics
+    dst.other += src.other
+    for sku, units in src.units.items():
+        dst.units[sku] = dst.units.get(sku, 0.0) + units
+
+
+def collect_mp_finance(
+    s: Settings,
+    d1: date,
+    d2: date,
+    book: Book | None = None,
+) -> tuple[dict[str, MpFinance], list[str]]:
+    """Finance across all connected Ozon/WB cabinets (shops registry + .env fallback)."""
+    from analitik_importa.shop_credentials import iter_channel_cabinets
+
     out: dict[str, MpFinance] = {}
     errors: list[str] = []
-    if s.ozon_client_id and s.ozon_api_key:
+
+    for shop, cabinet in iter_channel_cabinets(s, "ozon", book):
         from analitik_importa.clients.ozon_seller import OzonSellerClient
 
+        label = (shop or {}).get("name") if shop else "Ozon"
         try:
-            client = OzonSellerClient(s)
+            client = OzonSellerClient(cabinet)
             fin = client.finance(d1, d2)
             m = MpFinance(
                 revenue=fin["revenue"], returns=fin["returns"], commission=fin["commission"],
@@ -156,14 +190,26 @@ def collect_mp_finance(s: Settings, d1: date, d2: date) -> tuple[dict[str, MpFin
             for ozon_sku, v in client.sales_by_sku(d1, d2).items():
                 if ozon_sku in sku_to_offer:
                     m.units[sku_to_offer[ozon_sku]] = v["units"]
-            out["Ozon"] = m
+            key = "Ozon" if not shop else f"Ozon · {label}"
+            if key in out:
+                _add_finance(out[key], m)
+            elif "Ozon" in out and not shop:
+                _add_finance(out["Ozon"], m)
+            else:
+                # Collapse multiple Ozon cabinets into one P&L line «Ozon» + keep detail in errors note optional
+                if "Ozon" not in out:
+                    out["Ozon"] = m
+                else:
+                    _add_finance(out["Ozon"], m)
         except Exception as exc:
-            errors.append(f"Ozon: {exc}")
-    if s.wb_api_token:
+            errors.append(f"Ozon ({label}): {exc}")
+
+    for shop, cabinet in iter_channel_cabinets(s, "wb", book):
         from analitik_importa.clients.wb_seller import WbSellerClient
 
+        label = (shop or {}).get("name") if shop else "Wildberries"
         try:
-            client = WbSellerClient(s)
+            client = WbSellerClient(cabinet)
             fin = client.finance_report(d1, d2)
             m = MpFinance(
                 revenue=fin["revenue"], returns=fin["returns"], commission=fin["commission"], logistics=fin["logistics"],
@@ -173,7 +219,32 @@ def collect_mp_finance(s: Settings, d1: date, d2: date) -> tuple[dict[str, MpFin
             for sale in client.sales(days):
                 if d1.isoformat() <= sale["date"] <= d2.isoformat():
                     m.units[sale["sku"]] = m.units.get(sale["sku"], 0.0) + (-1 if sale["is_return"] else 1)
-            out["Wildberries"] = m
+            if "Wildberries" not in out:
+                out["Wildberries"] = m
+            else:
+                _add_finance(out["Wildberries"], m)
         except Exception as exc:
-            errors.append(f"Wildberries: {exc}")
+            errors.append(f"Wildberries ({label}): {exc}")
+
+    for shop, cabinet in iter_channel_cabinets(s, "ym", book):
+        from analitik_importa.clients.ym_seller import YmSellerClient
+
+        label = (shop or {}).get("name") if shop else "Яндекс.Маркет"
+        try:
+            client = YmSellerClient(cabinet)
+            fin, units = client.finance_from_orders(d1, d2)
+            m = MpFinance(
+                revenue=fin["revenue"],
+                returns=fin["returns"],
+                commission=fin["commission"],
+                logistics=fin["logistics"],
+                other=fin["other"],
+                units=units,
+            )
+            if "Яндекс.Маркет" not in out:
+                out["Яндекс.Маркет"] = m
+            else:
+                _add_finance(out["Яндекс.Маркет"], m)
+        except Exception as exc:
+            errors.append(f"Яндекс.Маркет ({label}): {exc}")
     return out, errors

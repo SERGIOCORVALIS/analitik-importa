@@ -19,19 +19,19 @@ from analitik_importa.models import (
     UnitEconResult,
     Verdict,
 )
-from analitik_importa.report import VERDICT_COLOR, VERDICT_RU, reports_dir, save_report
+from analitik_importa.report import VERDICT_COLOR, VERDICT_RU, save_report, tenant_reports_dir
 from analitik_importa.trend_scan import FACTOR_RU, WEIGHTS, ScanResult, latest_scan, run_scan, save_scan
 from analitik_importa.ui import nav
-from analitik_importa.ui.common import MP_LABELS, Kpi, fmt_num, fmt_rub, hero, kpi_row, settings, verdict_banner
+from analitik_importa.ui.common import MP_LABELS, Kpi, book, fmt_num, fmt_rub, hero, kpi_row, settings, verdict_banner
 from analitik_importa.unit_econ import calculate
 
 CUSTOM_NICHE = "Своя ниша (ввести вручную)"
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def load_reports(_mtime_key: float) -> list[tuple[Path, NicheReport]]:
+def load_reports(_mtime_key: float, tenant_id: int) -> list[tuple[Path, NicheReport]]:
     items: list[tuple[Path, NicheReport]] = []
-    for path in sorted(reports_dir().glob("*.json"), reverse=True):
+    for path in sorted(tenant_reports_dir().glob("*.json"), reverse=True):
         try:
             items.append((path, NicheReport.model_validate_json(path.read_text(encoding="utf-8"))))
         except ValueError:
@@ -40,9 +40,11 @@ def load_reports(_mtime_key: float) -> list[tuple[Path, NicheReport]]:
 
 
 def reports() -> list[tuple[Path, NicheReport]]:
-    files = list(reports_dir().glob("*.json"))
+    from analitik_importa.tenant import current_tenant_id
+
+    files = list(tenant_reports_dir().glob("*.json"))
     key = max((f.stat().st_mtime for f in files), default=0.0) + len(files)
-    return load_reports(key)
+    return load_reports(key, current_tenant_id())
 
 
 def reports_table(items: list[tuple[Path, NicheReport]]) -> pd.DataFrame:
@@ -227,6 +229,14 @@ def open_in_analysis(niche_name: str) -> None:
     st.switch_page(nav.page("analyze"))
 
 
+def _price_cell(value: float | None, *, suffix: str = "") -> str:
+    """Показать число или явный маркер — пустые ячейки Streamlit выглядят как «сломано»."""
+    if value is None:
+        return "нет данных"
+    text = f"{value:.0f}" if float(value).is_integer() or abs(value) >= 100 else f"{value:.1f}"
+    return f"{text}{suffix}"
+
+
 def niche_table(r: ScanResult) -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -236,10 +246,12 @@ def niche_table(r: ScanResult) -> pd.DataFrame:
                 "Балл": n.total,
                 "Решение": VERDICT_RU[n.verdict],
                 "Купили на Я.Маркете, шт": n.ym.bought_total if n.ym else None,
-                "Медианная цена, ₽": n.ym.price_median if n.ym else None,
+                "Медианная цена, ₽": _price_cell(n.ym.price_median if n.ym else None),
+                "Цена Я.Маркета, ₽": _price_cell(n.ym.price_median if n.ym else None),
                 "Медиана оценок": n.ym.reviews_median if n.ym else None,
                 "Amazon, покупок/мес": n.amazon.bought_total if n.amazon else None,
-                "Макс. закупка, ¥": n.max_cost_cny,
+                "Макс. закупка, ¥": _price_cell(n.max_cost_cny),
+                "Цена в рублях": _price_cell(n.ym.price_median if n.ym else None, suffix=" ₽"),
             }
             for n in r.niches
         ]
@@ -247,11 +259,21 @@ def niche_table(r: ScanResult) -> pd.DataFrame:
 
 
 def page_autoscan() -> None:
+    focus_rating = st.session_state.pop("autoscan_focus", None) == "rating"
     hero(
-        "Автопоиск товаров",
+        "Поиск товаров" if focus_rating else "Автопоиск товаров",
         "Каждый день дашборд сам проходит по нишам для импорта из Китая и собирает публичные данные "
         "без API-ключей: спрос и цены с Яндекс Маркета, мировой спрос с Amazon.",
     )
+    if focus_rating:
+        st.caption("Открыт раздел «Рейтинг ниш» — таблица и график ниже.")
+
+    if settings().saas_mode:
+        st.info(
+            "В SaaS публичный автопоиск с cookie/капчей отключён. "
+            "Для ниш используйте MPSTATS (WB/Ozon/Яндекс Маркет), eBay и Amazon Creators API."
+        )
+        return
 
     found = latest_scan()
     today = datetime.now().date()
@@ -261,9 +283,9 @@ def page_autoscan() -> None:
     if refresh or (stale and not st.session_state.get("autoscan_started")):
         st.session_state["autoscan_started"] = True
         with c1:
-            st.info("Собираю свежие данные — это займёт 2–3 минуты.")
+            st.info("Собираю свежие данные. Обычно несколько минут, при капче Яндекс Маркета дольше.")
         scan_now(fresh=refresh)
-        found = latest_scan()
+        st.rerun()
     if found is None:
         st.warning("Скан ещё не выполнялся.")
         return
@@ -315,15 +337,16 @@ def page_autoscan() -> None:
         .properties(height=max(300, 22 * len(df)))
     )
     st.altair_chart(chart, width="stretch")
+    missing_prices = sum(
+        1 for n in r.niches if n.ym and n.ym.items and n.ym.price_median is None
+    )
     st.dataframe(
         df,
         hide_index=True,
         width="stretch",
         column_config={
             "Балл": st.column_config.ProgressColumn("Балл", min_value=0, max_value=100, format="%.0f"),
-            "Медианная цена, ₽": st.column_config.NumberColumn(format="%.0f"),
             "Медиана оценок": st.column_config.NumberColumn(format="%.0f"),
-            "Макс. закупка, ¥": st.column_config.NumberColumn(format="%.0f"),
         },
     )
     st.caption(
@@ -331,6 +354,11 @@ def page_autoscan() -> None:
         "Спрос и конкуренция — место ниши среди остальных в этом скане. "
         "«Макс. закупка» — цена в Китае, при которой на медианной цене остаётся целевая маржа."
     )
+    if missing_prices:
+        st.info(
+            f"У {missing_prices} ниш цена Я.Маркета не разобрана (старый кэш или смена вёрстки). "
+            "Нажмите «Обновить сейчас» — парсер читает `snippet-price-current` и JSON цены."
+        )
 
     st.subheader("Самые покупаемые товары сегодня")
     tops = pd.DataFrame(
@@ -339,11 +367,13 @@ def page_autoscan() -> None:
                 "Фото": t.hit.image,
                 "Товар": t.hit.title,
                 "Ниша": t.niche,
-                "Цена, ₽": t.hit.price,
+                "Цена, ₽": _price_cell(t.hit.price),
+                "Цена Я.Маркета, ₽": _price_cell(t.hit.price),
+                "Цена в рублях": _price_cell(t.hit.price, suffix=" ₽"),
                 "Купили": t.hit.bought,
                 "Рейтинг": t.hit.rating,
                 "Оценок": t.hit.reviews,
-                "Макс. закупка, ¥": t.max_cost_cny,
+                "Макс. закупка, ¥": _price_cell(t.max_cost_cny),
                 "Ссылка": t.hit.url,
             }
             for t in r.top_products
@@ -360,8 +390,6 @@ def page_autoscan() -> None:
             column_config={
                 "Фото": st.column_config.ImageColumn("Фото", width="small"),
                 "Товар": st.column_config.TextColumn("Товар", width="large"),
-                "Цена, ₽": st.column_config.NumberColumn(format="%.0f"),
-                "Макс. закупка, ¥": st.column_config.NumberColumn(format="%.0f"),
                 "Ссылка": st.column_config.LinkColumn("Ссылка", display_text="открыть"),
             },
         )
@@ -409,6 +437,23 @@ def page_autoscan() -> None:
             help="Подставит нишу и категории — там можно посчитать точную экономику и подключить MPSTATS.",
         ):
             open_in_analysis(n.name)
+        if st.button(
+            "Создать SKU в каталоге",
+            key=f"niche_to_sku_{n.name[:40]}",
+            help="Черновик товара в каталоге + связь ниша→SKU. Себестоимость не выдумывается.",
+        ):
+            from analitik_importa.niche_to_sku import create_sku_from_niche
+
+            s = settings()
+            created = create_sku_from_niche(
+                book(),
+                n.name,
+                verdict=VERDICT_RU.get(n.verdict, str(n.verdict)),
+                source="autoscan",
+                lead_time_days=s.lead_time_days,
+                notes=f"max_cost_cny={n.max_cost_cny}",
+            )
+            st.success(f"SKU «{created['sku']}» добавлен в каталог и связан с нишей.")
 
     for title, stats in (("Лидеры Яндекс Маркета", n.ym), ("Лидеры Amazon", n.amazon)):
         if stats and stats.top:
@@ -578,10 +623,11 @@ def page_analyze() -> None:
     with st.container(border=True):
         st.markdown("#### 4. Источники")
         c1, c2, c3, c4 = st.columns(4)
-        use_mpstats = c1.checkbox("MPSTATS (WB, Ozon)", value=True)
-        use_ebay = c2.checkbox("eBay", value=True)
-        use_amazon = c3.checkbox("Amazon", value=True)
+        use_mpstats = c1.checkbox("MPSTATS (WB, Ozon)", value=bool(s.monitor_mpstats))
+        use_ebay = c2.checkbox("eBay", value=bool(s.monitor_ebay))
+        use_amazon = c3.checkbox("Amazon", value=bool(s.monitor_amazon))
         save = c4.checkbox("Сохранить отчёт", value=True)
+        st.caption("Значения по умолчанию — из «Настройки → Мониторинг Amazon / eBay».")
 
     submitted = st.button("Запустить анализ", type="primary", width="stretch")
 
@@ -637,8 +683,20 @@ def page_econ() -> None:
         weight = st.number_input("Вес, кг", min_value=0.01, value=float(s.default_weight_kg), step=0.05)
         mp = st.selectbox("Площадка", list(MP_LABELS), format_func=MP_LABELS.get)
         with st.expander("Ставки и курс", expanded=False):
-            rate = st.number_input("Курс ¥ → ₽", min_value=0.1, value=float(s.cny_rub_rate), step=0.1)
-            cargo = st.number_input("Карго, ₽/кг", min_value=0.0, value=float(s.cargo_per_kg_rub), step=10.0)
+            rate = st.number_input(
+                "Курс ¥ → ₽",
+                min_value=0.1,
+                value=float(s.effective_cny_rub_rate()),
+                step=0.1,
+                help="Из «Настройки → Валюты»: курс склада с учётом наценки",
+            )
+            cargo = st.number_input(
+                "Карго, ₽/кг",
+                min_value=0.0,
+                value=float(s.effective_cargo_per_kg_rub()),
+                step=10.0,
+                help="Из «Настройки → Закупка из Китая»; 0 если карго выключено",
+            )
             commission = st.number_input(
                 "Комиссия МП, %", min_value=0.0, value=float(s.commission_pct_for(mp)), step=0.5
             )

@@ -39,8 +39,35 @@ def period_picker(key: str) -> tuple[date, date]:
 
 
 @st.cache_data(ttl=900, show_spinner=False)
-def mp_finance(ozon_id: str, ozon_key: str, wb_token: str, d1: date, d2: date) -> tuple[dict[str, MpFinance], list[str]]:
-    return collect_mp_finance(settings(), d1, d2)
+def mp_finance(
+    ozon_id: str,
+    ozon_key: str,
+    wb_token: str,
+    d1: date,
+    d2: date,
+    shops_fp: str = "",
+    tenant_id: int = 0,
+) -> tuple[dict[str, MpFinance], list[str]]:
+    _ = shops_fp
+    _ = tenant_id
+    return collect_mp_finance(settings(), d1, d2, book=book())
+
+
+def load_mp_finance(d1: date, d2: date) -> tuple[dict[str, MpFinance], list[str]]:
+    """Finance for all registered cabinets; busts cache when shops credentials change."""
+    from analitik_importa.shop_credentials import shops_fingerprint
+    from analitik_importa.tenant import current_tenant_id
+
+    s = settings()
+    return mp_finance(
+        s.ozon_client_id,
+        s.ozon_api_key,
+        s.wb_api_token,
+        d1,
+        d2,
+        shops_fingerprint(book()),
+        current_tenant_id(),
+    )
 
 
 def page_accounting() -> None:
@@ -51,11 +78,13 @@ def page_accounting() -> None:
     if c2.button("↻ Обновить", width="stretch"):
         mp_finance.clear()
     with st.spinner("Собираю финансовые отчёты маркетплейсов…"):
-        by_mp, errors = mp_finance(s.ozon_client_id, s.ozon_api_key, s.wb_api_token, d1, d2)
+        by_mp, errors = load_mp_finance(d1, d2)
     pnl = build_pnl(book(), s, d1, d2, by_mp, errors)
     c1.caption(
         "Источники: " + (", ".join(by_mp) if by_mp else "маркетплейсы не подключены")
         + f" · налог: {TAX_MODES.get(s.tax_mode, s.tax_mode)}"
+        + f" · {s.vat_label()}"
+        + (f" · {pnl.tax_note}" if pnl.tax_note else "")
     )
     for err in pnl.errors:
         st.warning(err)
@@ -132,8 +161,11 @@ def page_accounting() -> None:
         st.dataframe(mp_df, hide_index=True, width="stretch",
                      column_config={c: st.column_config.NumberColumn(format="%.0f") for c in mp_df.columns[1:]})
 
-    if s.ozon_perf_client_id and s.ozon_perf_client_secret:
-        ads_block(s.ozon_perf_client_id, d1, d2, pnl.revenue)
+    from analitik_importa.shop_credentials import settings_for_channel
+
+    ads = settings_for_channel(s, book(), "ozon")
+    if ads.ozon_perf_client_id and ads.ozon_perf_client_secret:
+        ads_block(ads.ozon_perf_client_id, d1, d2, pnl.revenue)
 
     st.markdown("#### Деньги за период")
     cash = pd.DataFrame(

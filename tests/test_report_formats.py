@@ -47,6 +47,7 @@ def test_save_report_writes_xml_html(tmp_path, monkeypatch):
 
     monkeypatch.setattr(report_mod, "reports_dir", lambda: tmp_path)
     paths = save_report(_sample_report())
+    assert paths["html"].parent == tmp_path
     assert paths["html"].exists()
     assert paths["xml"].exists()
     assert paths["data_xml"].exists()

@@ -121,7 +121,23 @@ class _PoliteClient:
 
 _YM_TITLE = re.compile(r'data-auto="snippet-title"[^>]*>([^<]+)')
 _YM_LINK = re.compile(r'href="(/(?:card|product)/[^"?]+)')
-_YM_PRICE = re.compile(r"Цена\s+([\d\s\u2009\u00a0]+)\s*₽")
+# Legacy: «Цена 1 543 ₽»
+_YM_PRICE_LEGACY = re.compile(r"Цена\s+([\d\s\u2009\u2006\u2005\u00a0\u202f]+)\s*₽")
+# Current UI: «Цена с картой Яндекс Пэй 1214 ₽ вместо …»
+_YM_PRICE_WITH_CARD = re.compile(
+    r"Цена(?:\s+с\s+картой[^\d₽]{0,80})?\s*([\d\s\u2009\u2006\u2005\u00a0\u202f]+)\s*₽",
+    re.IGNORECASE,
+)
+# Current UI: <span data-auto="snippet-price-current">1 214</span>…₽
+_YM_PRICE_CURRENT = re.compile(
+    r'data-auto="snippet-price-current"[^>]*>\s*(?:<span[^>]*>)?\s*'
+    r"([\d\s\u2009\u2006\u2005\u00a0\u202f]+)",
+    re.IGNORECASE,
+)
+# Wishlist/zone JSON: &quot;price&quot;:{&quot;currency&quot;:&quot;RUR&quot;,&quot;value&quot;:&quot;1214&quot;}
+_YM_PRICE_ZONE_JSON = re.compile(
+    r"&quot;price&quot;\s*:\s*\{[^\}]{0,160}?&quot;value&quot;\s*:\s*&quot;(\d+(?:[.,]\d+)?)&quot;"
+)
 _YM_RATING = re.compile(r"Рейтинг товара: ([\d.]+)")
 _YM_REVIEWS = re.compile(r"Оценок: \(([\d\s\u2009\u00a0]+)\)")
 _YM_BOUGHT = re.compile(r"([\d][\d\s\u2009\u00a0,]*)\s*(тыс\.?)?\s*купил\w*")
@@ -141,6 +157,27 @@ def _ym_bought(snippet: str) -> tuple[int | None, str | None]:
     return int(value), label
 
 
+def _ym_price(snippet: str) -> float | None:
+    """Extract RUB price from a YM productSnippet (modern + legacy markup)."""
+    m = _YM_PRICE_ZONE_JSON.search(snippet)
+    if m:
+        try:
+            return float(m.group(1).replace(",", "."))
+        except ValueError:
+            pass
+    m = _YM_PRICE_CURRENT.search(snippet)
+    if m:
+        val = _num(m.group(1))
+        if val and val > 0:
+            return val
+    for pattern in (_YM_PRICE_WITH_CARD, _YM_PRICE_LEGACY):
+        raw = _first(pattern, snippet)
+        val = _num(raw) if raw else None
+        if val and val > 0:
+            return val
+    return None
+
+
 def parse_yandex_market(page: str) -> list[ProductHit]:
     hits: dict[str, ProductHit] = {}
     for snippet in page.split('data-zone-name="productSnippet"')[1:]:
@@ -151,12 +188,13 @@ def parse_yandex_market(page: str) -> list[ProductHit]:
         item_id = link.rstrip("/").rsplit("/", 1)[-1]
         bought, bought_label = _ym_bought(snippet)
         reviews = _num(_first(_YM_REVIEWS, snippet))
+        price = _ym_price(snippet)
         hit = ProductHit(
             source="yandex_market",
             item_id=item_id,
             title=title,
-            price=_num(_first(_YM_PRICE, snippet)),
-            currency="RUB",
+            price=price,
+            currency="RUB" if price is not None else None,
             rating=_num(_first(_YM_RATING, snippet)),
             reviews=int(reviews) if reviews is not None else None,
             bought=bought,
