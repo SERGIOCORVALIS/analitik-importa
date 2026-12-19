@@ -15,8 +15,15 @@ from analitik_importa.clients.ozon_performance import (
     OzonPerformanceClient,
 )
 from analitik_importa.ui import nav
-from analitik_importa.ui.common import Kpi, badge, fmt_num, fmt_rub, hero, kpi_row, settings
+from analitik_importa.ui.common import Kpi, badge, book, fmt_num, fmt_rub, hero, kpi_row, settings
 from analitik_importa.ui.finance import period_picker
+
+
+def ads_settings():
+    """Ключи Performance и Seller API из реестра магазина Ozon."""
+    from analitik_importa.shop_credentials import settings_for_channel
+
+    return settings_for_channel(settings(), book(), "ozon")
 
 OZON_BLUE = "#005bff"
 STATE_COLOR = {"CAMPAIGN_STATE_RUNNING": "#10b981", "CAMPAIGN_STATE_STOPPED": "#dc2626",
@@ -24,7 +31,7 @@ STATE_COLOR = {"CAMPAIGN_STATE_RUNNING": "#10b981", "CAMPAIGN_STATE_STOPPED": "#
 
 
 def client() -> OzonPerformanceClient:
-    return OzonPerformanceClient(settings())
+    return OzonPerformanceClient(ads_settings())
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -103,17 +110,17 @@ def sku_label(catalog: pd.DataFrame) -> Callable[[str], str]:
 
 
 def not_connected() -> None:
-    st.warning("Рекламный кабинет не подключён. Укажите ключи Performance API в «Настройках → Маркетплейсы».")
+    st.warning("Рекламный кабинет не подключён. Укажите ключи Performance API в карточке канала Ozon.")
     st.markdown(
         """
 **Как получить ключи (2 минуты):**
 1. [seller.ozon.ru](https://seller.ozon.ru) → **Продвижение → Performance API** (или «Настройки → API-ключи → Performance API»).
 2. «Создать сервисный аккаунт» → скопируйте **Client ID** (вида `…@advertising.performance.ozon.ru`) и **Client Secret**.
-3. Вставьте их в «Настройки → Маркетплейсы → Ozon Performance API».
+3. Вставьте их в карточке канала **OZON** вместе с ключами Seller API.
 """
     )
-    if st.button("Открыть настройки"):
-        st.switch_page(nav.page("settings"))
+    if st.button("Открыть канал Ozon"):
+        st.switch_page(nav.page("channel_ozon"))
 
 
 def stats_frame(daily: list[dict[str, Any]]) -> pd.DataFrame:
@@ -132,7 +139,7 @@ def ratios(views: float, clicks: float, spent: float, orders_rub: float) -> tupl
 
 
 def page_ads() -> None:
-    s = settings()
+    s = ads_settings()
     hero("Реклама Ozon", "Рекламный кабинет: кампании, ставки, оплата за заказ и за клик, расход и ДРР.")
     if not (s.ozon_perf_client_id and s.ozon_perf_client_secret):
         not_connected()
@@ -347,14 +354,16 @@ def tab_cpo(perf_id: str, campaigns: list[dict[str, Any]], catalog: pd.DataFrame
         if col not in base:
             base[col] = None
     base["in_promo"] = base["enabled"].map({True: "Включено", False: "На паузе"}).fillna("Не участвует")
-    base["fixed_bid"] = base["sku"].map(min_bids)
+    base["min_bid"] = base["sku"].map(min_bids)
+    # Actual rate from the campaign; fall back to Ozon's floor when the product is not yet in promo.
+    rate = base["bid_pct"].where(base["bid_pct"].notna() & (base["bid_pct"] > 0), base["min_bid"])
     if "price" in base:
-        base["cost_per_order"] = base["price"] * base["fixed_bid"] / 100
+        base["cost_per_order"] = base["price"] * rate / 100
 
     enabled = int((base["in_promo"] == "Включено").sum())
     st.markdown(badge(f"● в продвижении: {enabled} из {len(base)}", "#10b981" if enabled else "#94a3b8"),
                 unsafe_allow_html=True)
-    cols = [c for c in ("image", "offer_id", "name", "sku", "price", "stock_present", "in_promo", "fixed_bid",
+    cols = [c for c in ("image", "offer_id", "name", "sku", "price", "stock_present", "in_promo", "bid_pct", "min_bid",
                         "cost_per_order", "visibility", "views_week", "views_prev_week") if c in base]
     st.dataframe(
         base[cols], hide_index=True, width="stretch", row_height=48,
@@ -364,7 +373,8 @@ def tab_cpo(perf_id: str, campaigns: list[dict[str, Any]], catalog: pd.DataFrame
             "price": st.column_config.NumberColumn("Цена, ₽", format="%.0f"),
             "stock_present": st.column_config.NumberColumn("Остаток", format="%d"),
             "in_promo": "Продвижение",
-            "fixed_bid": st.column_config.NumberColumn("Ставка Ozon, %", format="%.0f"),
+            "bid_pct": st.column_config.NumberColumn("Ставка, %", format="%.0f"),
+            "min_bid": st.column_config.NumberColumn("Мин. ставка Ozon, %", format="%.0f"),
             "cost_per_order": st.column_config.NumberColumn("Платите за заказ, ₽", format="%.0f"),
             "visibility": st.column_config.NumberColumn("Индекс видимости", format="%.0f"),
             "views_week": st.column_config.NumberColumn("Показы за неделю", format="%.0f"),
@@ -372,8 +382,8 @@ def tab_cpo(perf_id: str, campaigns: list[dict[str, Any]], catalog: pd.DataFrame
         },
     )
     if "cost_per_order" in base and base["cost_per_order"].notna().any():
-        st.caption("«Платите за заказ» = цена × ставка Ozon. Включайте продвижение, только если маржа товара больше этой суммы "
-                   "(посчитайте в «Юнит-экономике»).")
+        st.caption("«Платите за заказ» = цена × ваша ставка (или минимум Ozon, если товар ещё не в продвижении). "
+                   "Включайте, только если маржа больше этой суммы.")
 
     st.markdown("**Управление**")
     c1, c2, c3, c4 = st.columns([4, 1, 1, 1])

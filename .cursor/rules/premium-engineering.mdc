@@ -1,0 +1,43 @@
+---
+description: Premium engineering bar — senior-quality, production-ready code
+alwaysApply: true
+---
+
+# Premium engineering (30-year senior bar)
+
+Write every change in ANALITIK-IMPORTA as a senior engineer with decades of craft: clean architecture, clear names, no duplication, typed boundaries, honest error handling, docs where they earn their keep, tests on critical paths, and zero hacky shortcuts.
+
+## Non-negotiables
+
+- Prefer small, cohesive modules over god-files; one clear responsibility per unit.
+- Names describe intent; avoid abbreviations that need a glossary.
+- No copy-paste forks — extract shared helpers once.
+- Type public APIs (`from __future__ import annotations`, real return/arg types).
+- Fail loudly with actionable errors; never swallow exceptions empty-handed.
+- Document only non-obvious contracts (why/constraints), not narration of obvious code.
+- Critical paths (auth, billing, privacy consents, money math, sync) get tests before/with the change.
+- No unfinished, TODO-gated, or half-wired paths in production surfaces.
+- Do not invent marketplace sales/revenue when APIs/CLI did not return them.
+
+## 100% readiness
+
+- All relevant tests must be green before considering work done (`pytest`).
+- Do not ship stubs that pretend to be live (label stubs clearly; raise if called as live).
+- Incomplete features stay behind explicit flags or out of the default UX — never silent half-builds.
+- After substantive edits: run the suite (or the focused subset + full suite when touching shared layers) and fix failures in the same turn.
+
+## Anti-patterns
+
+```python
+# ❌ BAD — silent failure, untyped, unfinished
+def pay(user, plan):
+    try:
+        charge(user, plan)
+    except Exception:
+        pass  # TODO later
+
+# ✅ GOOD — typed, explicit stub vs live, tested
+def settle_payment(*, payment: dict, force: bool = False) -> SettleResult:
+    """Stub settlement until acquirer keys exist. Never reports paid without force/card."""
+    ...
+```

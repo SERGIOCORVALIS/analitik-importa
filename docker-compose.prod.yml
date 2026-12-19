@@ -1,0 +1,41 @@
+# Боевой контур на VPS. Локальный docker-compose.yml не трогает 80/443.
+# Перед запуском DNS A/AAAA для apex, www и app должны указывать на этот сервер,
+# а почта может остаться на MX REG.RU.
+services:
+  landing:
+    environment:
+      APP_ENV: prod
+      PUBLIC_LANDING_URL: https://analitik-importa.ru/
+      LANDING_DASHBOARD_URL: https://app.analitik-importa.ru
+      COOKIE_DOMAIN: .analitik-importa.ru
+      SUPPORT_EMAIL: support@analitik-importa.ru
+      LANDING_CORS_ORIGINS: https://analitik-importa.ru,https://www.analitik-importa.ru,https://app.analitik-importa.ru
+      SAAS_MODE: "true"
+
+  dashboard:
+    environment:
+      APP_ENV: prod
+      PUBLIC_LANDING_URL: https://analitik-importa.ru/
+      LANDING_DASHBOARD_URL: https://app.analitik-importa.ru
+      COOKIE_DOMAIN: .analitik-importa.ru
+      SUPPORT_EMAIL: support@analitik-importa.ru
+      SAAS_MODE: "true"
+
+  jobs:
+    environment:
+      APP_ENV: prod
+      SUPPORT_EMAIL: support@analitik-importa.ru
+      SAAS_MODE: "true"
+
+  caddy:
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

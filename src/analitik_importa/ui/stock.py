@@ -69,8 +69,9 @@ STOCK_COLUMNS = {
 
 
 def stock_kpis(df: pd.DataFrame) -> None:
-    urgent = int((df["status"] == STATUS_URGENT).sum()) if not df.empty else 0
-    order = int((df["status"] == STATUS_ORDER).sum()) if not df.empty else 0
+    active = df[df["active"]] if not df.empty and "active" in df.columns else df
+    urgent = int((active["status"] == STATUS_URGENT).sum()) if not active.empty else 0
+    order = int((active["status"] == STATUS_ORDER).sum()) if not active.empty else 0
     kpi_row(
         [
             Kpi("Товаров (SKU)", fmt_num(len(df)), accent="#4f46e5"),
@@ -97,6 +98,7 @@ def style_status(df: pd.DataFrame) -> pd.io.formats.style.Styler:
 
 
 def page_inventory() -> None:
+    s = settings()
     hero("Остатки", "Свой склад, Ozon, Wildberries и товары в пути из Китая — в одной таблице.")
     c1, c2 = st.columns([4, 1])
     with c2:
@@ -109,10 +111,18 @@ def page_inventory() -> None:
         return
     stock_kpis(df)
 
-    f1, f2 = st.columns([2, 3])
+    f1, f2, f3 = st.columns([2, 3, 2])
     statuses = f1.multiselect("Статус", list(STATUS_COLOR), placeholder="все статусы")
     query = f2.text_input("Поиск по артикулу или названию", placeholder="например, MAX-BOOK")
+    show_inactive = f3.toggle("Показывать неактивные", value=True)
     shown = df
+    if not show_inactive and "active" in shown.columns:
+        shown = shown[shown["active"]]
+    if s.shop_hide_zero_stock and "physical" in shown.columns:
+        shown = shown[shown["physical"] > 0]
+        st.caption("Скрыты нулевые остатки — настройка «Карточка магазина → Не показывать товар при нулевом остатке».")
+    if s.shop_move_zero_end and "physical" in shown.columns:
+        shown = shown.sort_values("physical", ascending=False)
     if statuses:
         shown = shown[shown["status"].isin(statuses)]
     if query:
@@ -173,8 +183,9 @@ def page_plan() -> None:
         st.info("Нет товаров для планирования.")
         return
 
-    need = df[df["order_qty"] > 0].copy()
-    excess = df[df["status"] == STATUS_EXCESS]
+    active_df = df[df["active"]] if "active" in df.columns else df
+    need = active_df[active_df["order_qty"] > 0].copy()
+    excess = active_df[active_df["status"] == STATUS_EXCESS]
     budget = float((need["order_qty"] * need["cost_rub"]).sum()) if not need.empty else 0.0
     kpi_row(
         [
@@ -187,7 +198,7 @@ def page_plan() -> None:
 
     if need.empty:
         st.success("Сейчас дозаказывать ничего не нужно: остатков с учётом товаров в пути хватает.")
-        if (df["per_day"] == 0).all():
+        if active_df.empty or (active_df["per_day"] == 0).all():
             st.caption("Продаж за выбранный период нет — план появится, когда пойдут продажи.")
     else:
         st.markdown("#### Сформировать заказ поставщику")
@@ -216,7 +227,13 @@ def page_plan() -> None:
             key="plan_editor",
         )
         c1, c2, c3 = st.columns(3)
-        rate = c1.number_input("Курс ¥ → ₽", min_value=0.1, value=float(s.cny_rub_rate), step=0.1)
+        rate = c1.number_input(
+            "Курс ¥ → ₽",
+            min_value=0.1,
+            value=float(s.effective_cny_rub_rate()),
+            step=0.1,
+            help="Курс из «Валюты» с наценкой",
+        )
         eta = c2.date_input("Ожидаемая дата прихода", value=date.today() + timedelta(days=s.lead_time_days))
         supplier = c3.text_input("Поставщик")
         if st.button("Оформить закупки", type="primary"):
@@ -266,7 +283,12 @@ def page_purchases() -> None:
             c1, c2, c3, c4 = st.columns(4)
             qty = c1.number_input("Количество, шт", min_value=1, value=100, step=10)
             unit_cny = c2.number_input("Цена, ¥/шт", min_value=0.0, value=0.0, step=0.5)
-            rate = c3.number_input("Курс ¥ → ₽", min_value=0.1, value=float(s.cny_rub_rate), step=0.1)
+            rate = c3.number_input(
+                "Курс ¥ → ₽",
+                min_value=0.1,
+                value=float(s.effective_cny_rub_rate()),
+                step=0.1,
+            )
             cargo = c4.number_input("Карго всего, ₽", min_value=0.0, value=0.0, step=100.0)
             c1, c2, c3 = st.columns(3)
             other = c1.number_input("Прочее (сертификат, упаковка), ₽", min_value=0.0, value=0.0, step=100.0)
@@ -370,10 +392,11 @@ def page_moves() -> None:
                     delta = int(fact) - own.get(sku, 0)
                     if delta:
                         b.add_move(sku, delta, "adjust", note=f"Инвентаризация: факт {fact}")
+                        st.success(f"Учтено. Расхождение: {delta:+d} шт.")
+                        st.rerun()
                     else:
-                        b.add_move(sku, 0, "adjust", note=f"Инвентаризация: факт {fact}, без расхождений")
-                    st.success(f"Учтено. Расхождение: {delta:+d} шт.")
-                    st.rerun()
+                        # Do not write a 0-qty move: it would mark the SKU as "tracked" and drop the FBS stand-in.
+                        st.info("Факт совпадает с учётом — корректировка не нужна.")
 
     moves = pd.DataFrame(b.moves())
     st.markdown("#### Последние движения")
@@ -394,7 +417,9 @@ def page_catalog() -> None:
     s = settings()
     b = book()
     hero("Каталог и себестоимость", "Себестоимость, сроки поставки и поставщики — на них опираются план закупок и бухгалтерия.")
-    snapshot()  # registers marketplace listings in the catalog
+    snap = snapshot()
+    if snap.names:
+        b.sync_names(snap.names)
     products = pd.DataFrame(b.products())
     if products.empty:
         st.info("Каталог пуст: подключите маркетплейсы или добавьте товар ниже.")

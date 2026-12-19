@@ -1,0 +1,130 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: analitik
+      POSTGRES_PASSWORD: analitik
+      POSTGRES_DB: analitik
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analitik -d analitik"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - analitik_pg:/var/lib/postgresql/data
+
+  landing:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      DATABASE_URL: postgresql://analitik:analitik@postgres:5432/analitik
+      REDIS_URL: redis://redis:6379/0
+      PUBLIC_LANDING_URL: http://127.0.0.1:8501/
+      LANDING_DASHBOARD_URL: http://127.0.0.1:8502
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:-}
+    ports:
+      - "8501:8501"
+    command: ["python", "scripts/landing_server.py", "--host", "0.0.0.0", "--port", "8501"]
+
+  dashboard:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      DATABASE_URL: postgresql://analitik:analitik@postgres:5432/analitik
+      REDIS_URL: redis://redis:6379/0
+      PUBLIC_LANDING_URL: http://127.0.0.1:8501/
+      LANDING_DASHBOARD_URL: http://127.0.0.1:8502
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:-}
+      SAAS_MODE: ${SAAS_MODE:-true}
+    ports:
+      - "8502:8502"
+    command:
+      [
+        "python",
+        "-m",
+        "streamlit",
+        "run",
+        "src/analitik_importa/dashboard.py",
+        "--server.address",
+        "0.0.0.0",
+        "--server.port",
+        "8502",
+        "--browser.gatherUsageStats",
+        "false",
+      ]
+
+  jobs:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      DATABASE_URL: postgresql://analitik:analitik@postgres:5432/analitik
+      REDIS_URL: redis://redis:6379/0
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:-}
+      SAAS_MODE: ${SAAS_MODE:-true}
+      JOBS_SYNC_BATCH: ${JOBS_SYNC_BATCH:-5}
+    command: ["analitik", "jobs-tick", "--loop", "--interval-sec", "60"]
+
+  caddy:
+    image: caddy:2.9-alpine
+    depends_on:
+      - landing
+      - dashboard
+    ports:
+      - "8080:80"
+      - "8443:8502"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - landing
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-analitik}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  analitik_pg:

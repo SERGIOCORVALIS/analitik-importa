@@ -46,6 +46,28 @@ def test_unit_econ_skip_low_margin():
     assert result.verdict in (Verdict.SKIP, Verdict.TEST)
 
 
+def test_breakeven_none_when_variable_pct_ge_100():
+    from analitik_importa.ui.common import fmt_rub
+
+    result = calculate(
+        UnitEconInput(
+            cost_cny=20,
+            sell_rub=2500,
+            marketplace=Marketplace.WB,
+            cny_rub_rate=12.5,
+            weight_kg=0.2,
+            cargo_per_kg_rub=450,
+            commission_pct=50,
+            ads_pct=40,
+            defect_pct=15,
+            target_margin_pct=25,
+        )
+    )
+    assert result.breakeven_sell_rub is None
+    assert "inf" not in fmt_rub(result.breakeven_sell_rub).lower()
+    assert fmt_rub(float("inf")) == "—"
+
+
 def test_price_stats():
     p25, med, p75 = price_stats([10, 20, 30, 40, 50])
     assert med == 30

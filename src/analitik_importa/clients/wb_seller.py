@@ -13,12 +13,15 @@ from typing import Any
 import httpx
 
 from analitik_importa.config import Settings, get_settings
+from analitik_importa.http_util import as_runtime, client as http_client
 
 COMMON = "https://common-api.wildberries.ru"
 CONTENT = "https://content-api.wildberries.ru"
 PRICES = "https://discounts-prices-api.wildberries.ru"
 STATS = "https://statistics-api.wildberries.ru"
 ANALYTICS = "https://seller-analytics-api.wildberries.ru"
+FEEDBACKS = "https://feedbacks-api.wildberries.ru"
+BUYER_CHAT = "https://buyer-chat-api.wildberries.ru"
 
 
 class WbSellerClient:
@@ -31,8 +34,11 @@ class WbSellerClient:
                  retries: int = 3) -> Any:
         headers = {"Authorization": self.settings.wb_api_token.strip()}
         for attempt in range(retries + 1):
-            with httpx.Client(timeout=self._timeout) as client:
-                r = client.request(method, url, headers=headers, params=params, json=json)
+            try:
+                with http_client(timeout=self._timeout) as client:
+                    r = client.request(method, url, headers=headers, params=params, json=json)
+            except httpx.HTTPError as exc:
+                raise as_runtime(exc, "Wildberries") from exc
             if r.status_code == 429 and attempt < retries:
                 time.sleep(float(r.headers.get("X-Ratelimit-Retry") or r.headers.get("Retry-After") or 20))
                 continue
@@ -128,8 +134,13 @@ class WbSellerClient:
         for _ in range(20):
             time.sleep(5)
             status = self._request("GET", f"{ANALYTICS}/api/v1/warehouse_remains/tasks/{task_id}/status") or {}
-            if (status.get("data") or {}).get("status") == "done":
+            state = (status.get("data") or {}).get("status")
+            if state == "done":
                 break
+            if state == "error":
+                raise RuntimeError("WB: отчёт об остатках завершился ошибкой")
+        else:
+            raise RuntimeError("WB: отчёт об остатках не готов за отведённое время")
         rows = self._request("GET", f"{ANALYTICS}/api/v1/warehouse_remains/tasks/{task_id}/download") or []
         out = []
         for r in rows:
@@ -189,35 +200,78 @@ class WbSellerClient:
             "storage": 0.0, "penalty": 0.0, "acceptance": 0.0, "deduction": 0.0, "sold_units": 0.0, "returned_units": 0.0,
         }
         rrdid = 0
-        while True:
+        for _ in range(500):  # hard cap: WB pages can be large; avoid an infinite loop on a stuck cursor
             rows = self._request(
                 "GET",
                 f"{STATS}/api/v5/supplier/reportDetailByPeriod",
                 params={"dateFrom": d1.isoformat(), "dateTo": d2.isoformat(), "limit": 100000, "rrdid": rrdid},
             ) or []
+            if not rows:
+                return {k: round(v, 2) for k, v in totals.items()}
             for r in rows:
                 doc = (r.get("doc_type_name") or "").lower()
                 retail = float(r.get("retail_amount") or 0)
                 pay = float(r.get("ppvz_for_pay") or 0)
                 qty = float(r.get("quantity") or 0)
+                fee = retail - pay
                 if doc.startswith("возврат"):
                     totals["returns"] += retail
                     totals["for_pay"] -= pay
+                    totals["commission"] -= fee  # reverse the commission booked on the sale
                     totals["returned_units"] += qty
                 elif doc.startswith("продажа"):
                     totals["revenue"] += retail
                     totals["for_pay"] += pay
-                    totals["commission"] += retail - pay
+                    totals["commission"] += fee
                     totals["sold_units"] += qty
                 totals["logistics"] += float(r.get("delivery_rub") or 0)
                 totals["storage"] += float(r.get("storage_fee") or 0)
                 totals["penalty"] += float(r.get("penalty") or 0)
                 totals["acceptance"] += float(r.get("acceptance") or 0)
                 totals["deduction"] += float(r.get("deduction") or 0)
-            if not rows:
+            nxt = rows[-1].get("rrd_id")
+            if nxt in (None, "", 0) or int(nxt) <= int(rrdid or 0):
                 return {k: round(v, 2) for k, v in totals.items()}
-            rrdid = rows[-1].get("rrd_id") or 0
+            rrdid = int(nxt)
+        raise RuntimeError("WB: отчёт о реализации слишком большой или зациклился — сузьте период.")
 
     def check(self) -> dict[str, Any]:
-        info = self.seller_info()
-        return {"ok": True, "name": info.get("name") or info.get("tradeMark"), "sid": info.get("sid")}
+        """Smoke-check credentials; never raises — returns ``ok`` + ``error`` on failure."""
+        try:
+            info = self.seller_info()
+            return {
+                "ok": True,
+                "name": info.get("name") or info.get("tradeMark"),
+                "sid": info.get("sid"),
+            }
+        except Exception as exc:  # noqa: BLE001 — CLI/UI need structured failure, not a traceback
+            return {"ok": False, "error": str(exc)}
+
+    def feedbacks(self, *, is_answered: bool = False, take: int = 100, skip: int = 0) -> list[dict[str, Any]]:
+        """Product reviews from feedbacks-api (token category «Вопросы и отзывы»)."""
+        data = self._request(
+            "GET",
+            f"{FEEDBACKS}/api/v1/feedbacks",
+            params={
+                "isAnswered": str(is_answered).lower(),
+                "take": min(5000, max(1, take)),
+                "skip": max(0, skip),
+                "order": "dateDesc",
+            },
+        ) or {}
+        rows = data.get("data") or data.get("feedbacks") or []
+        if isinstance(data.get("data"), dict):
+            rows = data["data"].get("feedbacks") or []
+        return [r for r in rows if isinstance(r, dict)]
+
+    def seller_chats(self) -> list[dict[str, Any]]:
+        """Buyer chat list (token category «Чат с покупателями»)."""
+        data = self._request("GET", f"{BUYER_CHAT}/api/v1/seller/chats") or {}
+        rows = data.get("result") or data.get("chats") or []
+        return [r for r in rows if isinstance(r, dict)]
+
+    def chat_events(self, *, next_ts: int | None = None) -> dict[str, Any]:
+        params = {}
+        if next_ts is not None:
+            params["next"] = next_ts
+        return self._request("GET", f"{BUYER_CHAT}/api/v1/seller/events", params=params or None) or {}

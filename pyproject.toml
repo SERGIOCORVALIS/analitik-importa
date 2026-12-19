@@ -17,10 +17,15 @@ dependencies = [
     "streamlit>=1.65",
     "pandas>=2.2",
     "altair>=5.3",
+    "cryptography>=42",
+    "psycopg[binary,pool]>=3.2",
+    "redis>=5.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+redis = ["redis>=5.0"]
+observability = ["sentry-sdk>=2.0", "opentelemetry-sdk>=1.27", "opentelemetry-exporter-otlp>=1.27"]
 
 [project.scripts]
 analitik = "analitik_importa.cli:app"

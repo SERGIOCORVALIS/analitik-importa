@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import html
 import json
+import math
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -16,6 +17,16 @@ from analitik_importa.models import MarketplaceMetrics, NicheReport, UnitEconRes
 
 def reports_dir() -> Path:
     path = ROOT_DIR / "reports"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def tenant_reports_dir() -> Path:
+    """JSON/HTML отчёты анализа ниши. Legacy tenant 0 пишет в корень reports/."""
+    from analitik_importa.tenant import LEGACY_TENANT_ID, current_tenant_id
+
+    tenant_id = current_tenant_id()
+    path = reports_dir() if tenant_id == LEGACY_TENANT_ID else reports_dir() / str(tenant_id)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -48,6 +59,8 @@ def slugify(text: str) -> str:
 
 def _fmt_num(value: float | int | None, digits: int = 2) -> str:
     if value is None:
+        return "—"
+    if isinstance(value, float) and (math.isinf(value) or math.isnan(value)):
         return "—"
     if isinstance(value, float):
         return f"{value:,.{digits}f}".replace(",", " ")
@@ -534,7 +547,7 @@ def niche_report_to_data_xml(report: NicheReport) -> str:
         _xml_text(econ, "totalCostsRub", str(e.total_costs_rub))
         _xml_text(econ, "profitRub", str(e.profit_rub))
         _xml_text(econ, "marginPct", str(e.margin_pct))
-        _xml_text(econ, "breakevenSellRub", str(e.breakeven_sell_rub))
+        _xml_text(econ, "breakevenSellRub", "" if e.breakeven_sell_rub is None else str(e.breakeven_sell_rub))
         _xml_text(econ, "verdict", e.verdict.value)
         _xml_text(econ, "verdictRu", VERDICT_RU[e.verdict])
     else:
@@ -566,7 +579,7 @@ def niche_report_to_xml(report: NicheReport) -> str:
 
 def save_report(report: NicheReport) -> dict[str, Path]:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    base = reports_dir() / f"{slugify(report.query.keywords)}-{stamp}"
+    base = tenant_reports_dir() / f"{slugify(report.query.keywords)}-{stamp}"
     paths = {
         "md": base.with_suffix(".md"),
         "json": base.with_suffix(".json"),

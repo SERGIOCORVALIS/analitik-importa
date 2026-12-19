@@ -81,6 +81,20 @@ def test_inventory_merges_sources_without_double_counting_fbs(book, s):
     assert {p["sku"] for p in book.products()} == {"X", "Y"}
 
 
+def test_inactive_sku_stays_in_inventory_without_order(book, s):
+    book.add_move("DEAD", 5, "receipt")
+    book.update_product("DEAD", active=0, name="Снят")
+    snap = MpSnapshot(window_days=30)
+    snap.ozon_stock = {"DEAD": {"fbo": 10, "fbs": 0, "fbo_reserved": 0, "fbs_reserved": 0}}
+    snap.ozon_sales = {"DEAD": {"units": 90, "revenue": 9000}}
+    rows = {r["sku"]: r for r in build_inventory(book, snap, s)}
+    assert "DEAD" in rows
+    assert rows["DEAD"]["active"] is False
+    assert rows["DEAD"]["physical"] == 15
+    assert rows["DEAD"]["order_qty"] == 0
+    assert rows["DEAD"]["action"] == "Неактивен"
+
+
 def test_pnl_and_tax(book, s):
     book.update_product("A", cost_rub=100)
     book.add_expense(500, "Реклама", date(2026, 10, 5))
@@ -94,6 +108,21 @@ def test_pnl_and_tax(book, s):
     assert pnl.purchases_paid == 600
     assert pnl.cash_flow == pytest.approx(mp["Ozon"].payout - 600 - 500 - 540)
     assert tax_for("usn15", 15, 9000, -100)[0] == 0
+
+
+def test_cogs_credits_returns(book, s):
+    book.update_product("A", cost_rub=100)
+    mp = {"WB": MpFinance(revenue=0, returns=500, commission=-50, units={"A": -2})}
+    pnl = build_pnl(book, s, date(2026, 10, 1), date(2026, 10, 31), mp)
+    assert pnl.cogs == -200
+
+
+def test_receive_purchase_idempotent_under_rerun(book):
+    pid = book.add_purchase("Z", 10, unit_cny=8, cny_rub_rate=10, cargo_rub=0)
+    book.receive_purchase(pid)
+    book.receive_purchase(pid)
+    assert book.own_stock()["Z"] == 10
+    assert book.products()[0]["cost_rub"] == 80.0
 
 
 def test_update_env_keeps_comments(tmp_path, monkeypatch):

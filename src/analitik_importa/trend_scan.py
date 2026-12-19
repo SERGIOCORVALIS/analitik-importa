@@ -134,10 +134,11 @@ def max_purchase_cny(sell_rub: float | None, weight_kg: float, s: Settings) -> f
     """Highest China price (CNY) that still leaves the target margin at this sell price."""
     if not sell_rub:
         return None
-    room = sell_rub * (1.0 - _variable_pct(s)) - weight_kg * s.cargo_per_kg_rub
-    if room <= 0 or s.cny_rub_rate <= 0:
+    room = sell_rub * (1.0 - _variable_pct(s)) - weight_kg * s.effective_cargo_per_kg_rub()
+    rate = s.effective_cny_rub_rate()
+    if room <= 0 or rate <= 0:
         return 0.0
-    return round(room / s.cny_rub_rate, 1)
+    return round(room / rate, 1)
 
 
 def summarize(hits: list[ProductHit], top_n: int = 5) -> SourceStats:
@@ -188,7 +189,7 @@ def score_all(niches: list[NicheScan], s: Settings) -> None:
                 + ("лидеры с большим числом отзывов, войти дороже." if competition[n.name] < 40 else "ниша не забита отзывами лидеров.")
             )
         if n.ym and n.ym.price_median:
-            share = (n.max_cost_cny or 0) * s.cny_rub_rate / n.ym.price_median
+            share = (n.max_cost_cny or 0) * s.effective_cny_rub_rate() / n.ym.price_median
             comps["economics"] = 0.5 * _price_fit(n.ym.price_median) + 0.5 * min(100.0, share / 0.35 * 100.0)
             why.append(
                 f"Медианная цена {n.ym.price_median:,.0f} ₽ → закупка в Китае не дороже "
@@ -231,20 +232,67 @@ def _cache_path() -> Path:
     return scans_dir() / f"cache-{datetime.now().strftime('%Y%m%d')}.json"
 
 
+def _cache_hits_usable(hits: list[ProductHit]) -> bool:
+    """Reject cache rows where YM parser left every price empty (old markup)."""
+    if not hits:
+        return False
+    if all(h.price is None for h in hits):
+        return False
+    return True
+
+
+def _hydrate_cache(raw: dict) -> dict[str, dict[str, list[ProductHit]]]:
+    out: dict[str, dict[str, list[ProductHit]]] = {"ym": {}, "amazon": {}}
+    for src in ("ym", "amazon"):
+        for q, hits_raw in (raw.get(src) or {}).items():
+            hits = [ProductHit.model_validate(h) for h in hits_raw]
+            # YM: drop price-less cache (legacy parser). Amazon often has no price — keep.
+            if src == "ym" and not _cache_hits_usable(hits):
+                continue
+            out[src][q] = hits
+    return out
+
+
 def _load_cache() -> dict[str, dict[str, list[ProductHit]]]:
+    day = datetime.now().strftime("%Y%m%d")
+    # Redis (или memory) — быстрее файлового кэша при повторных сканах.
+    try:
+        from analitik_importa.redis_store import get_redis
+
+        rds = get_redis()
+        cached = rds.get_json(rds.autoscan_key(day))
+        if isinstance(cached, dict) and cached:
+            return _hydrate_cache(cached)
+    except Exception as exc:
+        from analitik_importa.observability import log_event
+
+        log_event(event="autoscan_redis_cache_read_failed", error=type(exc).__name__, detail=str(exc)[:200])
     path = _cache_path()
     if not path.exists():
         return {"ym": {}, "amazon": {}}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        return {src: {q: [ProductHit.model_validate(h) for h in hits] for q, hits in raw.get(src, {}).items()} for src in ("ym", "amazon")}
-    except (ValueError, OSError):
+        return _hydrate_cache(raw if isinstance(raw, dict) else {})
+    except (ValueError, OSError) as exc:
+        from analitik_importa.observability import log_event
+
+        log_event(event="autoscan_file_cache_read_failed", error=type(exc).__name__, detail=str(exc)[:200])
         return {"ym": {}, "amazon": {}}
 
 
 def _save_cache(cache: dict[str, dict[str, list[ProductHit]]]) -> None:
     data = {src: {q: [h.model_dump() for h in hits] for q, hits in by_q.items()} for src, by_q in cache.items()}
     _cache_path().write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    try:
+        from analitik_importa.redis_store import get_redis
+
+        rds = get_redis()
+        day = datetime.now().strftime("%Y%m%d")
+        rds.set_json(rds.autoscan_key(day), data, ttl_sec=86400)
+    except Exception as exc:
+        from analitik_importa.observability import log_event
+
+        log_event(event="autoscan_redis_cache_write_failed", error=type(exc).__name__, detail=str(exc)[:200])
 
 
 def _worker(
@@ -256,34 +304,42 @@ def _worker(
     events: queue.Queue,
     cooldown_sec: float,
 ) -> None:
-    scraper = scraper_factory()
-    blocked: str | None = None
-    retried = False
+    scraper = None
     try:
+        scraper = scraper_factory()
         for idx, q in jobs:
-            if q in cached:
-                out[idx] = cached[q]
+            cached_hits = cached.get(q)
+            if cached_hits is not None and (name != "Яндекс Маркет" or _cache_hits_usable(cached_hits)):
+                out[idx] = cached_hits
                 events.put((name, f"{q} (сегодня уже собрано)"))
                 continue
-            while not blocked:
+            # Captcha retry is per query — one blocked page must not fail the whole source.
+            attempts = 0
+            while True:
                 try:
                     out[idx] = scraper.search(q)
                     break
                 except BlockedError as exc:
-                    if retried:
-                        blocked = f"{name}: {exc}"
+                    attempts += 1
+                    if attempts >= 2:
+                        out[idx] = f"{name}: {exc}"
                         break
-                    retried = True
                     events.put((name, f"капча, пауза {cooldown_sec:.0f} с и повтор", False))
                     time.sleep(cooldown_sec)
                 except Exception as exc:  # network / parsing problems for a single query
                     out[idx] = f"{name}: {exc}"
                     break
-            if blocked:
-                out[idx] = blocked
+            events.put((name, q))
+    except Exception as exc:  # scraper factory / unexpected crash
+        for idx, q in jobs:
+            out.setdefault(idx, f"{name}: {exc}")
             events.put((name, q))
     finally:
-        scraper.close()
+        if scraper is not None:
+            try:
+                scraper.close()
+            except Exception:
+                pass
         events.put((name, None))
 
 
@@ -299,17 +355,38 @@ def run_scan(
     s = settings or get_settings()
     presets = presets or NICHE_PRESETS
     started = datetime.now(timezone.utc)
+    if s.saas_mode:
+        blocked = (
+            "В режиме SaaS публичный автопоиск с cookie/капчей отключён. "
+            "Используйте MPSTATS, eBay Browse и Amazon Creators API."
+        )
+        return ScanResult(
+            generated_at=started,
+            niches=[],
+            errors=[blocked],
+            duration_sec=round((datetime.now(timezone.utc) - started).total_seconds(), 1),
+        )
     cache = _load_cache() if use_cache else {"ym": {}, "amazon": {}}
     ym_out: dict[int, list[ProductHit] | str] = {}
     amz_out: dict[int, list[ProductHit] | str] = {}
     events: queue.Queue = queue.Queue()
     threads = []
+    ym_cookie = s.yandex_market_cookie or ""
+    amz_cookie = s.amazon_cookie or ""
     if use_ym:
         jobs = [(i, p.search_ru) for i, p in enumerate(presets)]
         threads.append(
             threading.Thread(
                 target=_worker,
-                args=("Яндекс Маркет", lambda: YandexMarketScraper(min_delay=3.5), jobs, cache["ym"], ym_out, events, cooldown_sec),
+                args=(
+                    "Яндекс Маркет",
+                    lambda: YandexMarketScraper(min_delay=3.5, cookie=ym_cookie or None),
+                    jobs,
+                    cache["ym"],
+                    ym_out,
+                    events,
+                    cooldown_sec,
+                ),
             )
         )
     if use_amazon:
@@ -317,17 +394,35 @@ def run_scan(
         threads.append(
             threading.Thread(
                 target=_worker,
-                args=("Amazon", AmazonPublicScraper, jobs, cache["amazon"], amz_out, events, cooldown_sec),
+                args=(
+                    "Amazon",
+                    lambda: AmazonPublicScraper(min_delay=2.5, cookie=amz_cookie or None),
+                    jobs,
+                    cache["amazon"],
+                    amz_out,
+                    events,
+                    cooldown_sec,
+                ),
             )
         )
     for t in threads:
         t.start()
 
-    total = len(presets) * len(threads)
+    total = max(1, len(presets) * len(threads))
     done = 0
     finished = 0
+    idle_rounds = 0
     while finished < len(threads):
-        name, q, *flag = events.get()
+        try:
+            name, q, *flag = events.get(timeout=120)
+            idle_rounds = 0
+        except queue.Empty:
+            idle_rounds += 1
+            if idle_rounds >= 3 and not any(t.is_alive() for t in threads):
+                break
+            if progress:
+                progress(done, total, "ожидание источников…")
+            continue
         if q is None:
             finished += 1
             continue
@@ -336,7 +431,7 @@ def run_scan(
         if progress:
             progress(done, total, f"{name}: {q}")
     for t in threads:
-        t.join()
+        t.join(timeout=30)
 
     for out, src, key in ((ym_out, "ym", "search_ru"), (amz_out, "amazon", "keywords")):
         for i, res in out.items():
@@ -380,8 +475,8 @@ def run_scan(
         niches=niches,
         top_products=tops[:30],
         assumptions={
-            "cny_rub_rate": s.cny_rub_rate,
-            "cargo_per_kg_rub": s.cargo_per_kg_rub,
+            "cny_rub_rate": s.effective_cny_rub_rate(),
+            "cargo_per_kg_rub": s.effective_cargo_per_kg_rub(),
             "commission_pct": max(s.commission_wb_pct, s.commission_ozon_pct, s.commission_ym_pct),
             "ads_pct": s.ads_pct,
             "defect_pct": s.defect_pct,
@@ -396,7 +491,11 @@ def run_scan(
 
 
 def scans_dir() -> Path:
-    d = reports_dir() / "scans"
+    from analitik_importa.tenant import LEGACY_TENANT_ID, current_tenant_id
+
+    root = reports_dir() / "scans"
+    tenant_id = current_tenant_id()
+    d = root if tenant_id == LEGACY_TENANT_ID else root / str(tenant_id)
     d.mkdir(parents=True, exist_ok=True)
     return d
 

@@ -1,18 +1,21 @@
+"""Рабочие кабинеты Wildberries и Ozon: ключи + live остатки/заказы."""
+
 from __future__ import annotations
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-from analitik_importa.ui import nav
-from analitik_importa.ui.common import Kpi, fmt_num, fmt_rub, hero, kpi_row, refresh_button, settings, snapshot
+from analitik_importa.ui.channel_keys_form import channel_is_connected, channel_settings
+from analitik_importa.ui.channel_page import render_channel_page
+from analitik_importa.ui.common import Kpi, fmt_num, fmt_rub, kpi_row, snapshot
 
 
 @st.cache_data(ttl=300, show_spinner=False)
 def ozon_store(client_id: str, api_key: str) -> tuple[dict, pd.DataFrame]:
     from analitik_importa.clients.ozon_seller import OzonSellerClient
 
-    client = OzonSellerClient(settings())
+    client = OzonSellerClient(channel_settings("ozon"))
     info = client.seller_info()
     offer_ids = [p["offer_id"] for p in client.list_products() if p.get("offer_id")]
     details = client.product_details(offer_ids) if offer_ids else []
@@ -23,7 +26,7 @@ def ozon_store(client_id: str, api_key: str) -> tuple[dict, pd.DataFrame]:
 def wb_store(token: str, days: int) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     from analitik_importa.clients.wb_seller import WbSellerClient
 
-    client = WbSellerClient(settings())
+    client = WbSellerClient(channel_settings("wb"))
     info = client.seller_info()
     cards = pd.DataFrame(client.cards())
     stocks = pd.DataFrame(client.stocks())
@@ -31,20 +34,18 @@ def wb_store(token: str, days: int) -> tuple[dict, pd.DataFrame, pd.DataFrame, p
     return info, cards, stocks, orders
 
 
-def not_connected(name: str, keys: str) -> None:
-    st.warning(f"{name} не подключён. Укажите {keys} в «Настройках».")
-    if st.button("Открыть настройки"):
-        st.switch_page(nav.page("settings"))
-
-
 def page_ozon() -> None:
-    s = settings()
-    hero("Ozon", "Ваш магазин: товары, цены, остатки FBO/FBS и продажи.")
-    if not (s.ozon_client_id and s.ozon_api_key):
-        not_connected("Ozon", "Client-Id и API-ключ")
+    render_channel_page("ozon")
+    if not channel_is_connected("ozon"):
         return
 
-    if st.button("↻ Обновить"):
+    s = channel_settings("ozon")
+    if s.use_api_stubs:
+        return
+
+    st.markdown("---")
+    st.markdown("### Подробнее по магазину Ozon")
+    if st.button("↻ Обновить данные Ozon"):
         ozon_store.clear()
     try:
         with st.spinner("Загружаю магазин…"):
@@ -55,7 +56,7 @@ def page_ozon() -> None:
 
     company = info.get("company") or {}
     sub = (info.get("subscription") or {}).get("type") or "—"
-    st.caption(f"{company.get('name', '—')} · подписка {sub} · данные кешируются на 5 минут")
+    st.caption(f"{company.get('name', '—')} · подписка {sub} · кеш 5 минут")
     if df.empty:
         st.info("В магазине нет товаров.")
         return
@@ -72,10 +73,6 @@ def page_ozon() -> None:
         ]
     )
 
-    no_stock = df[(df["stock_present"] == 0) & (~df["archived"])]
-    if not no_stock.empty:
-        st.warning(f"Без остатка: {', '.join(no_stock['offer_id'])} — товары не продаются, пока нет стока.")
-
     left, right = st.columns([3, 2])
     with left:
         st.markdown("**Остатки по товарам**")
@@ -85,8 +82,11 @@ def page_ozon() -> None:
             .encode(
                 x=alt.X("stock_present:Q", title="шт"),
                 y=alt.Y("offer_id:N", sort="-x", title=None),
-                tooltip=[alt.Tooltip("name:N", title="Товар"), alt.Tooltip("stock_present:Q", title="Остаток"),
-                         alt.Tooltip("price:Q", title="Цена, ₽")],
+                tooltip=[
+                    alt.Tooltip("name:N", title="Товар"),
+                    alt.Tooltip("stock_present:Q", title="Остаток"),
+                    alt.Tooltip("price:Q", title="Цена, ₽"),
+                ],
             )
             .properties(height=max(200, 28 * len(df)))
         )
@@ -97,7 +97,9 @@ def page_ozon() -> None:
         st.dataframe(statuses, hide_index=True, width="stretch")
 
     st.markdown("**Каталог**")
-    table = df[["image", "name", "offer_id", "sku", "price", "old_price", "stock_present", "stock_reserved", "stock_sources", "status"]]
+    table = df[
+        ["image", "name", "offer_id", "sku", "price", "old_price", "stock_present", "stock_reserved", "stock_sources", "status"]
+    ]
     st.dataframe(
         table,
         hide_index=True,
@@ -119,21 +121,16 @@ def page_ozon() -> None:
 
 
 def page_wb() -> None:
-    s = settings()
-    hero("Wildberries", "Ваш магазин: карточки, остатки на складах WB и заказы.")
-    if not s.wb_api_token:
-        not_connected("Wildberries", "токен WB API")
-        st.markdown(
-            """
-**Как получить токен (2 минуты):**
-1. [seller.wildberries.ru](https://seller.wildberries.ru) → профиль → **Настройки → Доступ к API**.
-2. «Создать новый токен» → тип **Базовый**, отметьте категории **Контент, Статистика, Аналитика, Цены и скидки**.
-3. Включите **«Только на чтение»** — дашборду не нужно ничего менять в кабинете.
-4. Скопируйте токен и вставьте в «Настройки → Маркетплейсы».
-"""
-        )
+    render_channel_page("wb")
+    if not channel_is_connected("wb"):
         return
 
+    s = channel_settings("wb")
+    if s.use_api_stubs:
+        return
+
+    st.markdown("---")
+    st.markdown("### Подробнее по магазину Wildberries")
     c1, c2 = st.columns([4, 1])
     if c2.button("↻ Обновить", width="stretch"):
         wb_store.clear()
@@ -143,7 +140,7 @@ def page_wb() -> None:
     except RuntimeError as exc:
         st.error(str(exc))
         return
-    c1.caption(f"{info.get('name') or info.get('tradeMark') or '—'} · данные кешируются на 10 минут")
+    c1.caption(f"{info.get('name') or info.get('tradeMark') or '—'} · кеш 10 минут")
 
     total_stock = int(stocks["qty"].sum()) if not stocks.empty else 0
     to_client = int(stocks["to_client"].sum()) if not stocks.empty else 0
@@ -152,8 +149,12 @@ def page_wb() -> None:
         [
             Kpi("Карточек", fmt_num(len(cards)), accent="#cb11ab"),
             Kpi("На складах WB", f"{fmt_num(total_stock)} шт", f"едет к клиентам {fmt_num(to_client)}", "#a21caf"),
-            Kpi(f"Заказов за {s.sales_window_days} дн.", fmt_num(len(live)),
-                fmt_rub(live["price"].sum() if not live.empty else 0), "#f59e0b"),
+            Kpi(
+                f"Заказов за {s.sales_window_days} дн.",
+                fmt_num(len(live)),
+                fmt_rub(live["price"].sum() if not live.empty else 0),
+                "#f59e0b",
+            ),
             Kpi("Отмен", fmt_num(int(orders["cancelled"].sum()) if not orders.empty else 0), accent="#dc2626"),
         ]
     )
@@ -162,7 +163,8 @@ def page_wb() -> None:
         st.markdown("**Заказы по дням**")
         daily = live.groupby("date").agg(Заказы=("sku", "count"), Сумма=("price", "sum")).reset_index()
         st.altair_chart(
-            alt.Chart(daily).mark_area(line=True, color="#cb11ab", opacity=0.25)
+            alt.Chart(daily)
+            .mark_area(line=True, color="#cb11ab", opacity=0.25)
             .encode(x=alt.X("date:T", title=None), y=alt.Y("Заказы:Q"), tooltip=["date", "Заказы", "Сумма"])
             .properties(height=220),
             width="stretch",
@@ -178,10 +180,17 @@ def page_wb() -> None:
             if not cards.empty:
                 by_sku = by_sku.merge(cards[["sku", "name", "image"]], on="sku", how="left")
             st.dataframe(
-                by_sku, hide_index=True, width="stretch", row_height=48,
+                by_sku,
+                hide_index=True,
+                width="stretch",
+                row_height=48,
                 column_config={
-                    "image": st.column_config.ImageColumn("Фото", width="small"), "sku": "Артикул", "name": "Товар",
-                    "qty": "На складах", "to_client": "К клиенту", "from_client": "Возвраты в пути",
+                    "image": st.column_config.ImageColumn("Фото", width="small"),
+                    "sku": "Артикул",
+                    "name": "Товар",
+                    "qty": "На складах",
+                    "to_client": "К клиенту",
+                    "from_client": "Возвраты в пути",
                 },
             )
     with right:
@@ -189,7 +198,8 @@ def page_wb() -> None:
         if not stocks.empty:
             wh = stocks.groupby("warehouse")["qty"].sum().reset_index().sort_values("qty", ascending=False)
             st.altair_chart(
-                alt.Chart(wh).mark_bar(cornerRadiusEnd=6, color="#cb11ab")
+                alt.Chart(wh)
+                .mark_bar(cornerRadiusEnd=6, color="#cb11ab")
                 .encode(x=alt.X("qty:Q", title="шт"), y=alt.Y("warehouse:N", sort="-x", title=None))
                 .properties(height=max(160, 26 * len(wh))),
                 width="stretch",
@@ -198,7 +208,16 @@ def page_wb() -> None:
     if not cards.empty:
         with st.expander(f"Все карточки ({len(cards)})"):
             st.dataframe(
-                cards, hide_index=True, width="stretch", row_height=48,
-                column_config={"image": st.column_config.ImageColumn("Фото", width="small"), "nm_id": "nmID",
-                               "sku": "Артикул", "name": "Название", "subject": "Предмет", "brand": "Бренд"},
+                cards,
+                hide_index=True,
+                width="stretch",
+                row_height=48,
+                column_config={
+                    "image": st.column_config.ImageColumn("Фото", width="small"),
+                    "nm_id": "nmID",
+                    "sku": "Артикул",
+                    "name": "Название",
+                    "subject": "Предмет",
+                    "brand": "Бренд",
+                },
             )

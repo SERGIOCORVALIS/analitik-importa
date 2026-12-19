@@ -47,7 +47,7 @@ class UnitEconResult(BaseModel):
     total_costs_rub: float
     profit_rub: float
     margin_pct: float
-    breakeven_sell_rub: float
+    breakeven_sell_rub: float | None
     verdict: Verdict
     marketplace: Marketplace
 
